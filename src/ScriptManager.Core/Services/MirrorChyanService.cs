@@ -46,7 +46,7 @@ public sealed class MirrorChyanService : IDisposable
         var cdk = _cdkProvider()?.Trim();
         if (string.IsNullOrWhiteSpace(cdk))
         {
-            throw new InvalidOperationException("未设置 Mirror酱 CDK，请点击「设置 CDK」填写。");
+            throw new InvalidOperationException("未设置 Mirror酱 CDK，请在「设置」页填写。");
         }
 
         var url = BuildLatestUrl(source, cdk, currentVersion);

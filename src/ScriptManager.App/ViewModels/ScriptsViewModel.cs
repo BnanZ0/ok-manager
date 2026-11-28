@@ -256,15 +256,6 @@ public partial class ScriptsViewModel : ViewModelBase
         await AddProjectWithSourceAsync(project.Manifest, option, localDirectory: null);
     }
 
-    [RelayCommand]
-    private void EditCdk(ScriptItemViewModel? item)
-    {
-        if (item is null) return;
-        ResetAddDialog();
-        ShowCdkPrompt(item.Manifest, addsProject: false);
-        IsAddProjectOpen = true;
-    }
-
     private void ShowCdkPrompt(ScriptManifest manifest, bool addsProject)
     {
         _cdkPromptManifest = manifest;
@@ -285,16 +276,12 @@ public partial class ScriptsViewModel : ViewModelBase
         _appState.MirrorChyanCdk = CdkInput.Trim();
         await _stateStore.SaveAsync(_appState);
 
-        if (_cdkPromptAddsProject && _pendingSource is not null)
+        if (_pendingSource is not null)
         {
             await AddProjectWithSourceAsync(manifest, _pendingSource, localDirectory: null);
             return;
         }
 
-        foreach (var item in Scripts.Where(s => s.UsesMirrorChyan))
-        {
-            item.StatusMessage = "Mirror酱 CDK 已保存。";
-        }
         CloseAddProject();
     }
 

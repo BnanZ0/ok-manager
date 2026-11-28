@@ -1,0 +1,64 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ScriptManager.App.ViewModels"
+             x:Class="ScriptManager.App.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+
+    <ScrollViewer>
+        <StackPanel Spacing="16" MaxWidth="720" HorizontalAlignment="Left">
+            <StackPanel Spacing="4">
+                <TextBlock Text="设置" Classes="page-title" />
+                <TextBlock Text="全局设置，适用于所有项目" Classes="muted" />
+            </StackPanel>
+
+            <!-- 界面主题 -->
+            <Border Classes="card">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="界面主题" Classes="section-title" />
+                        <TextBlock Text="切换深色、浅色或跟随系统" Classes="muted" />
+                    </StackPanel>
+                    <ComboBox Grid.Column="1"
+                              Width="160"
+                              VerticalAlignment="Center"
+                              ItemsSource="{Binding Themes}"
+                              SelectedItem="{Binding SelectedTheme}" />
+                </Grid>
+            </Border>
+
+            <!-- Mirror酱 CDK -->
+            <Border Classes="card">
+                <StackPanel Spacing="12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Mirror酱 CDK" Classes="section-title" />
+                        <TextBlock Text="通过 Mirror酱 下载与更新项目时使用。同一个 CDK 适用于所有项目，仅保存在本机。"
+                                   Classes="muted" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <TextBox Text="{Binding CdkInput}"
+                             PlaceholderText="请输入 CDK"
+                             PasswordChar="●"
+                             RevealPassword="{Binding #ShowCdk.IsChecked}" />
+
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                            <CheckBox x:Name="ShowCdk" Content="显示 CDK" />
+                            <TextBlock Text="{Binding CdkStatus}" Classes="muted" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button Content="清除" Command="{Binding ClearCdkCommand}" />
+                            <Button Content="保存" Classes="accent" Command="{Binding SaveCdkCommand}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Button Content="还没有 CDK？前往 Mirror酱 获取"
+                            Padding="0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                            Command="{Binding OpenMirrorChyanSiteCommand}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

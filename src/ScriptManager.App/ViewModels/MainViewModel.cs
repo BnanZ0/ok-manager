@@ -37,6 +37,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public QueueViewModel QueueVm { get; }
     public LogsViewModel LogsVm { get; }
     public ChildSessionViewModel ChildSessionVm { get; }
+    public SettingsViewModel SettingsVm { get; }
 
     public MainViewModel()
     {
@@ -61,6 +62,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         QueueVm = new QueueViewModel();
         LogsVm = new LogsViewModel(Paths);
         ChildSessionVm = new ChildSessionViewModel(StateStore, AppState);
+        SettingsVm = new SettingsViewModel(StateStore, AppState);
 
         _childController = new ChildSessionController(
             Paths,
@@ -97,8 +99,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         CurrentPage = ScriptsVm;
         ActiveNavKey = "Scripts";
-        ThemeLabel = AppState.ThemePreference;
-        ApplyTheme(AppState.ThemePreference);
 
         _logHub.LogInfo("system", $"OK-Manager 已启动，已添加 {ScriptsVm.Scripts.Count} 个项目。", "系统");
         _ = RefreshChildEnvironmentAsync();
@@ -442,18 +442,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsQueueSelected))]
     [NotifyPropertyChangedFor(nameof(IsLogsSelected))]
     [NotifyPropertyChangedFor(nameof(IsChildSessionSelected))]
+    [NotifyPropertyChangedFor(nameof(IsSettingsSelected))]
     private string _activeNavKey = "Scripts";
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ThemeDisplayLabel))]
-    private string _themeLabel = "Default";
-
-    public string ThemeDisplayLabel => ThemeLabel switch
-    {
-        "Dark" => "深色",
-        "Light" => "浅色",
-        _ => "跟随系统"
-    };
 
     [ObservableProperty]
     private string _statusBarText = "就绪";
@@ -462,6 +452,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public bool IsQueueSelected => ActiveNavKey == "Queue";
     public bool IsLogsSelected => ActiveNavKey == "Logs";
     public bool IsChildSessionSelected => ActiveNavKey == "ChildSession";
+    public bool IsSettingsSelected => ActiveNavKey == "Settings";
 
     [RelayCommand]
     private void SelectScripts()
@@ -493,30 +484,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private async Task CycleThemeAsync()
+    private void SelectSettings()
     {
-        var next = ThemeLabel switch
-        {
-            "Default" => "Dark",
-            "Dark" => "Light",
-            _ => "Default"
-        };
-
-        ThemeLabel = next;
-        AppState.ThemePreference = next;
-        ApplyTheme(next);
-        await StateStore.SaveAsync(AppState);
-    }
-
-    private static void ApplyTheme(string preference)
-    {
-        if (Application.Current is null) return;
-        Application.Current.RequestedThemeVariant = preference switch
-        {
-            "Dark" => ThemeVariant.Dark,
-            "Light" => ThemeVariant.Light,
-            _ => ThemeVariant.Default
-        };
+        SettingsVm.Reload();
+        ActiveNavKey = "Settings";
+        CurrentPage = SettingsVm;
     }
 
     public async Task ShutdownAsync()
