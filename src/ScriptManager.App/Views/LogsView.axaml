@@ -1,0 +1,61 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ScriptManager.App.ViewModels"
+             xmlns:models="using:ScriptManager.Core.Models"
+             x:Class="ScriptManager.App.Views.LogsView"
+             x:DataType="vm:LogsViewModel">
+
+    <DockPanel LastChildFill="True">
+        <StackPanel DockPanel.Dock="Top" Spacing="12" Margin="0,0,0,12">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="实时日志" Classes="page-title" />
+                    <TextBlock Text="实时输出标准输出与错误日志，并按天自动保存到本地文件。" Classes="muted" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Content="清空视图" Command="{Binding ClearLogsCommand}" />
+                    <Button Content="打开日志目录" Command="{Binding OpenLogsFolderCommand}" />
+                </StackPanel>
+            </Grid>
+
+            <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="脚本:" VerticalAlignment="Center" Classes="muted" />
+                    <ComboBox Width="160"
+                              ItemsSource="{Binding AvailableScriptFilters}"
+                              SelectedItem="{Binding SelectedScriptFilter}" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="级别:" VerticalAlignment="Center" Classes="muted" />
+                    <ComboBox Width="120"
+                              ItemsSource="{Binding AvailableLevelFilters}"
+                              SelectedItem="{Binding SelectedLevelFilter}" />
+                </StackPanel>
+
+                <TextBox Width="240"
+                         PlaceholderText="搜索日志关键词..."
+                         Text="{Binding SearchText}" />
+
+                <CheckBox Content="自动滚动" IsChecked="{Binding AutoScroll}" VerticalAlignment="Center" />
+            </WrapPanel>
+        </StackPanel>
+
+        <Border Classes="card" Padding="8">
+            <ListBox x:Name="LogListBox"
+                     ItemsSource="{Binding FilteredEntries}"
+                     Background="Transparent"
+                     BorderThickness="0">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="models:LogEntry">
+                        <TextBlock Text="{Binding FormattedLine}"
+                                   FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"
+                                   FontSize="12"
+                                   TextWrapping="Wrap" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+    </DockPanel>
+</UserControl>

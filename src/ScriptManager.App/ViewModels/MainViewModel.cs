@@ -1,0 +1,495 @@
+using Avalonia;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using ScriptManager.App.Services;
+using ScriptManager.Core.Models;
+using ScriptManager.Core.Services;
+using ScriptManager.Win32;
+
+namespace ScriptManager.App.ViewModels;
+
+public partial class MainViewModel : ViewModelBase, IDisposable
+{
+    private readonly LogHubService _logHub;
+    private readonly GitHubReleaseService _releaseService;
+    private readonly InstallerService _installerService;
+    private readonly MainDesktopScriptRunner _mainRunner;
+    private readonly ChildSessionPipeHost _pipeHost;
+    private readonly ChildSessionEnvironmentService _childEnvService;
+    private readonly RdpChildSessionHost _rdpHost;
+    private readonly ChildSessionController _childController;
+    private readonly ChildSessionScriptRunner _childRunner;
+    private readonly ScriptExecutionCoordinator _coordinator;
+
+    private CancellationTokenSource? _queueCts;
+    private bool _disposed;
+
+    public AppPaths Paths { get; }
+    public ManifestService ManifestService { get; }
+    public StateStoreService StateStore { get; }
+    public AppState AppState { get; }
+
+    public ScriptsViewModel ScriptsVm { get; }
+    public QueueViewModel QueueVm { get; }
+    public LogsViewModel LogsVm { get; }
+    public ChildSessionViewModel ChildSessionVm { get; }
+
+    public MainViewModel()
+    {
+        Paths = new AppPaths();
+        Paths.EnsureDirectoriesExist();
+
+        ManifestService = new ManifestService(Paths);
+        StateStore = new StateStoreService(Paths);
+        AppState = StateStore.Load();
+
+        _logHub = new LogHubService(Paths);
+        _releaseService = new GitHubReleaseService();
+        _installerService = new InstallerService(Paths, _logHub);
+        _mainRunner = new MainDesktopScriptRunner(Paths, _logHub, new Win32ProcessJobFactory());
+        _pipeHost = new ChildSessionPipeHost(_logHub);
+        _childEnvService = new ChildSessionEnvironmentService();
+        _rdpHost = new RdpChildSessionHost();
+
+        ScriptsVm = new ScriptsViewModel(Paths, ManifestService, StateStore, AppState);
+        QueueVm = new QueueViewModel();
+        LogsVm = new LogsViewModel(Paths);
+        ChildSessionVm = new ChildSessionViewModel(StateStore, AppState);
+
+        _childController = new ChildSessionController(
+            Paths,
+            _logHub,
+            _childEnvService,
+            _rdpHost,
+            _pipeHost,
+            () =>
+            {
+                var preset = ChildSessionVm.SelectedResolution;
+                return preset is null
+                    ? (1920, 1080, false)
+                    : (preset.Width, preset.Height, preset.MatchPrimary);
+            });
+
+        _childRunner = new ChildSessionScriptRunner(Paths, _logHub, _pipeHost, _childController);
+        _coordinator = new ScriptExecutionCoordinator(new IScriptSessionRunner[] { _mainRunner, _childRunner }, _logHub);
+
+        foreach (var script in ScriptsVm.Scripts)
+        {
+            LogsVm.EnsureScriptFilter(script.Id);
+        }
+        LogsVm.EnsureScriptFilter("child-session");
+
+        _logHub.EntryLogged += entry =>
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                LogsVm.AppendEntry(entry);
+            else
+                Dispatcher.UIThread.Post(() => LogsVm.AppendEntry(entry));
+        };
+
+        WireHandlers();
+
+        CurrentPage = ScriptsVm;
+        ActiveNavKey = "Scripts";
+        ThemeLabel = AppState.ThemePreference;
+        ApplyTheme(AppState.ThemePreference);
+
+        _logHub.LogInfo("system", $"OK-Manager 已启动，共加载 {ScriptsVm.Scripts.Count} 个脚本配置。", "系统");
+        _ = RefreshChildEnvironmentAsync();
+    }
+
+    private void WireHandlers()
+    {
+        ScriptsVm.CheckUpdateHandler = CheckUpdateAsync;
+        ScriptsVm.InstallOrUpdateHandler = InstallOrUpdateAsync;
+        ScriptsVm.StartScriptHandler = StartScriptAsync;
+        ScriptsVm.StopScriptHandler = StopScriptAsync;
+
+        ScriptsVm.EnqueueScriptHandler = script =>
+        {
+            QueueVm.Enqueue(script);
+            StatusBarText = $"已将「{script.Name}」（{ScriptItemViewModel.FormatSessionMode(script.SelectedSessionMode)}）加入队列。";
+        };
+
+        ScriptsVm.OpenLogsHandler = script =>
+        {
+            LogsVm.SelectedScriptFilter = script.Id;
+            SelectLogs();
+        };
+
+        QueueVm.RunQueueHandler = RunQueueAsync;
+        QueueVm.StopQueueHandler = StopQueueAsync;
+
+        ChildSessionVm.CheckEnvironmentHandler = RefreshChildEnvironmentAsync;
+        ChildSessionVm.RepairEnvironmentHandler = RepairChildEnvironmentAsync;
+        ChildSessionVm.ConnectHandler = ConnectChildSessionAsync;
+        ChildSessionVm.DisconnectHandler = DisconnectChildSessionAsync;
+        ChildSessionVm.SetPreviewVisibilityHandler = visible => _childController.SetPreviewVisible(visible);
+
+        _childController.StateChanged += (state, msg) =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                ChildSessionVm.ConnectionState = state;
+                ChildSessionVm.StatusMessage = msg;
+                StatusBarText = msg;
+            });
+        };
+
+        _childController.PreviewVisibilityChanged += visible =>
+        {
+            Dispatcher.UIThread.Post(() => ChildSessionVm.IsPreviewVisible = visible);
+        };
+
+        _childController.AgentConnectionChanged += connected =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                ChildSessionVm.IsAgentConnected = connected;
+                _ = RefreshChildEnvironmentAsync();
+            });
+        };
+    }
+
+    private async Task CheckUpdateAsync(ScriptItemViewModel item)
+    {
+        item.RunState = ScriptRunState.CheckingUpdate;
+        item.StatusMessage = "正在检查最新版本...";
+        StatusBarText = $"正在检查「{item.Name}」更新...";
+
+        try
+        {
+            var release = await _releaseService.CheckLatestReleaseAsync(item.Manifest);
+            item.LatestRelease = release;
+            item.RefreshInstallStatus();
+            item.RunState = ScriptRunState.Idle;
+            item.StatusMessage = item.HasUpdate
+                ? $"发现新版本: {release.TagName}（{release.AssetName}）"
+                : $"已是最新版本（{release.TagName}）";
+            _logHub.LogInfo(item.Id, $"检测到最新版本: {release.TagName} -> {release.AssetName}", "更新检查");
+            StatusBarText = $"{item.Name}: {item.StatusMessage}";
+        }
+        catch (Exception ex)
+        {
+            item.RunState = ScriptRunState.Error;
+            item.StatusMessage = $"检查更新失败: {ex.Message}";
+            _logHub.LogError(item.Id, $"检查更新失败: {ex.Message}", "更新检查");
+            StatusBarText = $"{item.Name}: 检查更新失败。";
+        }
+    }
+
+    private async Task InstallOrUpdateAsync(ScriptItemViewModel item)
+    {
+        item.RunState = ScriptRunState.Installing;
+        item.ProgressPercent = 0;
+        item.StatusMessage = "正在获取发布信息...";
+        StatusBarText = $"正在安装「{item.Name}」...";
+
+        try
+        {
+            var release = item.LatestRelease ?? await _releaseService.CheckLatestReleaseAsync(item.Manifest);
+            item.LatestRelease = release;
+
+            var progress = new Progress<InstallProgressReport>(report =>
+            {
+                item.ProgressPercent = report.Percentage;
+                item.StatusMessage = string.IsNullOrWhiteSpace(report.Detail)
+                    ? $"{report.Stage}（{report.Percentage:F0}%）"
+                    : $"{report.Stage}: {report.Detail}";
+            });
+
+            await _installerService.InstallAsync(item.Manifest, release, progress);
+
+            item.InstalledVersion = release.TagName;
+            item.RefreshInstallStatus();
+            await ScriptsVm.SaveScriptStateAsync(item);
+
+            item.ProgressPercent = 100;
+            item.RunState = ScriptRunState.Idle;
+            item.StatusMessage = $"已安装 {release.TagName}";
+            StatusBarText = $"已安装「{item.Name}」（{release.TagName}）。";
+        }
+        catch (Exception ex)
+        {
+            item.RunState = ScriptRunState.Error;
+            item.StatusMessage = $"安装失败: {ex.Message}";
+            _logHub.LogError(item.Id, $"安装失败: {ex.Message}", "安装器");
+            StatusBarText = $"{item.Name}: 安装失败。";
+        }
+    }
+
+    private async Task StartScriptAsync(ScriptItemViewModel item)
+    {
+        if (!item.CanStart) return;
+
+        var modeText = ScriptItemViewModel.FormatSessionMode(item.SelectedSessionMode);
+        item.RunState = ScriptRunState.Running;
+        item.StatusMessage = $"正在{modeText}中运行...";
+        StatusBarText = $"已启动「{item.Name}」（{modeText}）。";
+
+        var result = await _coordinator.RunAsync(item.Manifest, item.SelectedSessionMode);
+
+        item.RunState = result.ErrorMessage is not null ? ScriptRunState.Error : ScriptRunState.Idle;
+        item.StatusMessage = result.WasCancelled
+            ? "已手动停止。"
+            : result.ErrorMessage is not null
+                ? $"错误: {result.ErrorMessage}"
+                : $"已退出（退出码 {result.ExitCode}）。";
+        StatusBarText = $"{item.Name}: {item.StatusMessage}";
+    }
+
+    private async Task StopScriptAsync(ScriptItemViewModel item)
+    {
+        item.RunState = ScriptRunState.Stopping;
+        item.StatusMessage = "正在结束进程树...";
+        await _coordinator.StopAsync(item.Id);
+    }
+
+    private async Task RunQueueAsync()
+    {
+        if (QueueVm.IsQueueRunning) return;
+
+        QueueVm.IsQueueRunning = true;
+        _queueCts = new CancellationTokenSource();
+        var ct = _queueCts.Token;
+
+        try
+        {
+            var pending = QueueVm.Items.Where(i => i.Status == QueueItemStatus.Pending).ToList();
+            QueueVm.QueueStatusText = $"正在执行队列，共 {pending.Count} 个任务...";
+
+            foreach (var queueItem in pending)
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    queueItem.Status = QueueItemStatus.Cancelled;
+                    queueItem.Model.Status = QueueItemStatus.Cancelled;
+                    continue;
+                }
+
+                var scriptVm = ScriptsVm.Scripts.FirstOrDefault(s =>
+                    string.Equals(s.Id, queueItem.ScriptId, StringComparison.OrdinalIgnoreCase));
+
+                if (scriptVm is null)
+                {
+                    queueItem.Status = QueueItemStatus.Failed;
+                    queueItem.ErrorMessage = $"找不到脚本「{queueItem.ScriptId}」的配置文件。";
+                    if (QueueVm.StopOnError) break;
+                    continue;
+                }
+
+                var modeText = ScriptItemViewModel.FormatSessionMode(queueItem.SessionMode);
+                queueItem.Status = QueueItemStatus.Running;
+                queueItem.Model.Status = QueueItemStatus.Running;
+                queueItem.Model.StartedAt = DateTimeOffset.UtcNow;
+                scriptVm.RunState = ScriptRunState.Running;
+                scriptVm.StatusMessage = $"队列执行中（{modeText}）...";
+                QueueVm.QueueStatusText = $"正在执行「{queueItem.ScriptName}」（{modeText}）...";
+
+                var result = await _coordinator.RunAsync(
+                    scriptVm.Manifest,
+                    queueItem.SessionMode,
+                    queueItem.Model.ArgumentsOverride,
+                    ct);
+
+                queueItem.Model.CompletedAt = DateTimeOffset.UtcNow;
+                queueItem.ExitCode = result.ExitCode;
+                queueItem.ErrorMessage = result.ErrorMessage;
+
+                if (result.WasCancelled)
+                {
+                    queueItem.Status = QueueItemStatus.Cancelled;
+                    scriptVm.RunState = ScriptRunState.Idle;
+                    scriptVm.StatusMessage = "已停止。";
+                    break;
+                }
+
+                if (result.ExitCode == 0 && result.ErrorMessage is null)
+                {
+                    queueItem.Status = QueueItemStatus.Succeeded;
+                    scriptVm.RunState = ScriptRunState.Idle;
+                    scriptVm.StatusMessage = "已完成（退出码 0）。";
+                }
+                else
+                {
+                    queueItem.Status = QueueItemStatus.Failed;
+                    scriptVm.RunState = ScriptRunState.Error;
+                    scriptVm.StatusMessage = result.ErrorMessage ?? $"执行失败（退出码 {result.ExitCode}）。";
+                    if (QueueVm.StopOnError)
+                    {
+                        QueueVm.QueueStatusText = $"任务「{queueItem.ScriptName}」出错，队列已终止。";
+                        break;
+                    }
+                }
+            }
+
+            if (!ct.IsCancellationRequested && QueueVm.Items.All(i => i.Status != QueueItemStatus.Failed))
+            {
+                QueueVm.QueueStatusText = "队列已全部执行完成。";
+            }
+        }
+        finally
+        {
+            QueueVm.IsQueueRunning = false;
+            _queueCts?.Dispose();
+            _queueCts = null;
+        }
+    }
+
+    private async Task StopQueueAsync()
+    {
+        QueueVm.QueueStatusText = "正在停止当前队列任务...";
+        _queueCts?.Cancel();
+        await _coordinator.StopAllAsync();
+        QueueVm.QueueStatusText = "队列已停止。";
+    }
+
+    private async Task RefreshChildEnvironmentAsync()
+    {
+        var status = await Task.Run(() => _childController.CheckEnvironment());
+        await Dispatcher.UIThread.InvokeAsync(() => ChildSessionVm.ApplyEnvironmentStatus(status));
+    }
+
+    private async Task RepairChildEnvironmentAsync()
+    {
+        ChildSessionVm.StatusMessage = "正在修复子会话环境...";
+        var (success, message) = await _childController.RepairEnvironmentAsync();
+        await RefreshChildEnvironmentAsync();
+        ChildSessionVm.StatusMessage = message;
+        StatusBarText = success ? "子会话环境修复完成。" : message;
+    }
+
+    private async Task ConnectChildSessionAsync()
+    {
+        ChildSessionVm.ConnectionState = ChildSessionConnectionState.Connecting;
+        ChildSessionVm.StatusMessage = "正在连接本地回环 RDP 子会话并启动代理...";
+        try
+        {
+            await _childController.ConnectAsync(showPreview: false);
+            await RefreshChildEnvironmentAsync();
+            ChildSessionVm.ConnectionState = ChildSessionConnectionState.Connected;
+            ChildSessionVm.StatusMessage = "子会话已连接，运行代理已就绪。";
+        }
+        catch (Exception ex)
+        {
+            ChildSessionVm.ConnectionState = ChildSessionConnectionState.Error;
+            ChildSessionVm.StatusMessage = ex.Message;
+            _logHub.LogError("child-session", $"子会话连接失败: {ex.Message}", "子会话");
+        }
+    }
+
+    private async Task DisconnectChildSessionAsync()
+    {
+        await _childController.DisconnectAsync();
+        await RefreshChildEnvironmentAsync();
+        ChildSessionVm.ConnectionState = ChildSessionConnectionState.Disconnected;
+        ChildSessionVm.IsPreviewVisible = false;
+        ChildSessionVm.StatusMessage = "子会话已断开连接。";
+    }
+
+    [ObservableProperty]
+    private ViewModelBase _currentPage;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsScriptsSelected))]
+    [NotifyPropertyChangedFor(nameof(IsQueueSelected))]
+    [NotifyPropertyChangedFor(nameof(IsLogsSelected))]
+    [NotifyPropertyChangedFor(nameof(IsChildSessionSelected))]
+    private string _activeNavKey = "Scripts";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ThemeDisplayLabel))]
+    private string _themeLabel = "Default";
+
+    public string ThemeDisplayLabel => ThemeLabel switch
+    {
+        "Dark" => "深色",
+        "Light" => "浅色",
+        _ => "跟随系统"
+    };
+
+    [ObservableProperty]
+    private string _statusBarText = "就绪";
+
+    public bool IsScriptsSelected => ActiveNavKey == "Scripts";
+    public bool IsQueueSelected => ActiveNavKey == "Queue";
+    public bool IsLogsSelected => ActiveNavKey == "Logs";
+    public bool IsChildSessionSelected => ActiveNavKey == "ChildSession";
+
+    [RelayCommand]
+    private void SelectScripts()
+    {
+        ActiveNavKey = "Scripts";
+        CurrentPage = ScriptsVm;
+    }
+
+    [RelayCommand]
+    private void SelectQueue()
+    {
+        ActiveNavKey = "Queue";
+        CurrentPage = QueueVm;
+    }
+
+    [RelayCommand]
+    private void SelectLogs()
+    {
+        ActiveNavKey = "Logs";
+        CurrentPage = LogsVm;
+    }
+
+    [RelayCommand]
+    private void SelectChildSession()
+    {
+        ActiveNavKey = "ChildSession";
+        CurrentPage = ChildSessionVm;
+        _ = RefreshChildEnvironmentAsync();
+    }
+
+    [RelayCommand]
+    private async Task CycleThemeAsync()
+    {
+        var next = ThemeLabel switch
+        {
+            "Default" => "Dark",
+            "Dark" => "Light",
+            _ => "Default"
+        };
+
+        ThemeLabel = next;
+        AppState.ThemePreference = next;
+        ApplyTheme(next);
+        await StateStore.SaveAsync(AppState);
+    }
+
+    private static void ApplyTheme(string preference)
+    {
+        if (Application.Current is null) return;
+        Application.Current.RequestedThemeVariant = preference switch
+        {
+            "Dark" => ThemeVariant.Dark,
+            "Light" => ThemeVariant.Light,
+            _ => ThemeVariant.Default
+        };
+    }
+
+    public async Task ShutdownAsync()
+    {
+        _queueCts?.Cancel();
+        await _coordinator.StopAllAsync();
+        await _childController.DisconnectAsync();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _queueCts?.Dispose();
+        _mainRunner.Dispose();
+        _childController.Dispose();
+        _installerService.Dispose();
+        _releaseService.Dispose();
+        _logHub.Dispose();
+    }
+}

@@ -1,0 +1,67 @@
+using ScriptManager.Core.Models;
+
+namespace ScriptManager.Core.Services;
+
+public sealed class AppPaths
+{
+    public string BaseDirectory { get; }
+    public string ScriptsDirectory { get; }
+    public string InstalledRootDirectory { get; }
+    public string DownloadsDirectory { get; }
+    public string LogsDirectory { get; }
+    public string StateFilePath { get; }
+    public string AgentExecutablePath { get; }
+
+    public AppPaths(string? baseDirectory = null)
+    {
+        BaseDirectory = Path.GetFullPath(baseDirectory ?? AppContext.BaseDirectory);
+        ScriptsDirectory = Path.Combine(BaseDirectory, "scripts");
+        InstalledRootDirectory = Path.Combine(BaseDirectory, "installed");
+        DownloadsDirectory = Path.Combine(BaseDirectory, "downloads");
+        LogsDirectory = Path.Combine(BaseDirectory, "logs");
+        StateFilePath = Path.Combine(BaseDirectory, "state.json");
+        AgentExecutablePath = Path.Combine(BaseDirectory, "agent", "ScriptManager.Agent.exe");
+    }
+
+    public void EnsureDirectoriesExist()
+    {
+        Directory.CreateDirectory(ScriptsDirectory);
+        Directory.CreateDirectory(InstalledRootDirectory);
+        Directory.CreateDirectory(DownloadsDirectory);
+        Directory.CreateDirectory(LogsDirectory);
+    }
+
+    public string ResolveInstallDirectory(ScriptManifest manifest)
+    {
+        if (string.IsNullOrWhiteSpace(manifest.InstallDirectory))
+        {
+            return Path.Combine(InstalledRootDirectory, manifest.Id);
+        }
+
+        return Path.IsPathRooted(manifest.InstallDirectory)
+            ? Path.GetFullPath(manifest.InstallDirectory)
+            : Path.GetFullPath(Path.Combine(BaseDirectory, manifest.InstallDirectory));
+    }
+
+    public string ResolveExecutablePath(ScriptManifest manifest)
+    {
+        var installDir = ResolveInstallDirectory(manifest);
+        return Path.IsPathRooted(manifest.Executable)
+            ? Path.GetFullPath(manifest.Executable)
+            : Path.GetFullPath(Path.Combine(installDir, manifest.Executable));
+    }
+
+    public string ResolveWorkingDirectory(ScriptManifest manifest)
+    {
+        var installDir = ResolveInstallDirectory(manifest);
+        if (string.IsNullOrWhiteSpace(manifest.WorkingDirectory))
+        {
+            var exeDir = Path.GetDirectoryName(ResolveExecutablePath(manifest));
+            return !string.IsNullOrWhiteSpace(exeDir) ? exeDir : installDir;
+        }
+
+        return Path.IsPathRooted(manifest.WorkingDirectory)
+            ? Path.GetFullPath(manifest.WorkingDirectory)
+            : Path.GetFullPath(Path.Combine(installDir, manifest.WorkingDirectory));
+    }
+}

@@ -1,0 +1,105 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ScriptManager.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1120" d:DesignHeight="720"
+        Width="1160" Height="740"
+        MinWidth="900" MinHeight="600"
+        x:Class="ScriptManager.App.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="OK-Manager — 自动化脚本管理器">
+
+    <Design.DataContext>
+        <vm:MainViewModel />
+    </Design.DataContext>
+
+    <Grid ColumnDefinitions="230,*">
+        <!-- 左侧导航栏 -->
+        <Border Grid.Column="0"
+                Background="{DynamicResource LayerFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                BorderThickness="0,0,1,0"
+                Padding="12,18">
+            <DockPanel LastChildFill="True">
+                <!-- 标题区 -->
+                <StackPanel DockPanel.Dock="Top" Margin="6,0,6,20" Spacing="4">
+                    <TextBlock Text="OK-Manager" FontSize="20" FontWeight="Bold" />
+                    <TextBlock Text="脚本管理与子会话隔离" Classes="muted" />
+                </StackPanel>
+
+                <!-- 底部主题切换与子会话状态 -->
+                <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="4,12,4,0">
+                    <Separator />
+                    <Button Command="{Binding CycleThemeCommand}"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="10,8">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="界面主题:" Classes="muted" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding ThemeDisplayLabel}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Border Classes="badge" Padding="10,6">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="子会话状态" Classes="muted" />
+                            <TextBlock Text="{Binding ChildSessionVm.ConnectionStatusText}" FontWeight="SemiBold" FontSize="12" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 导航按钮 -->
+                <StackPanel Spacing="6">
+                    <Button Classes="nav-item"
+                            Classes.active="{Binding IsScriptsSelected}"
+                            Command="{Binding SelectScriptsCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="&#x25A6;" FontSize="14" VerticalAlignment="Center" />
+                            <TextBlock Text="脚本管理" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Classes="nav-item"
+                            Classes.active="{Binding IsQueueSelected}"
+                            Command="{Binding SelectQueueCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="&#x25B6;" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock Text="执行队列" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Classes="nav-item"
+                            Classes.active="{Binding IsLogsSelected}"
+                            Command="{Binding SelectLogsCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="&#x2261;" FontSize="15" VerticalAlignment="Center" />
+                            <TextBlock Text="实时日志" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Classes="nav-item"
+                            Classes.active="{Binding IsChildSessionSelected}"
+                            Command="{Binding SelectChildSessionCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="&#x29C9;" FontSize="14" VerticalAlignment="Center" />
+                            <TextBlock Text="子会话" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- 右侧内容区与底部状态栏 -->
+        <DockPanel Grid.Column="1" LastChildFill="True">
+            <Border DockPanel.Dock="Bottom"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="0,1,0,0"
+                    Padding="16,6">
+                <TextBlock Text="{Binding StatusBarText}" Classes="muted" />
+            </Border>
+
+            <ContentControl Content="{Binding CurrentPage}" Padding="24,20" />
+        </DockPanel>
+    </Grid>
+</Window>

@@ -1,0 +1,368 @@
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text;
+using ScriptManager.Core.Models;
+using ScriptManager.Core.Services;
+using ScriptManager.Win32;
+
+namespace ScriptManager.Agent;
+
+/// <summary>
+/// Lightweight runner agent executed inside the Windows Child Session.
+/// Connects back to the main OK-Manager app via a local Named Pipe, launches scripts
+/// attached to Windows Job Objects (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE), streams live
+/// stdout/stderr logs, and cleanly terminates process trees on stop or disconnect.
+/// </summary>
+internal static class Program
+{
+    private static readonly ConcurrentDictionary<string, ManagedScriptProcess> ActiveScripts = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly SemaphoreSlim WriteLock = new(1, 1);
+    private static StreamWriter? _writer;
+
+    public static async Task<int> Main(string[] args)
+    {
+        var pipeName = ParsePipeName(args);
+        if (string.IsNullOrWhiteSpace(pipeName))
+        {
+            return 2;
+        }
+
+        using var cts = new CancellationTokenSource();
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+
+        try
+        {
+            await client.ConnectAsync(15_000, cts.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            return 3;
+        }
+
+        using var reader = new StreamReader(client, new UTF8Encoding(false), leaveOpen: true);
+        _writer = new StreamWriter(client, new UTF8Encoding(false)) { AutoFlush = false };
+
+        try
+        {
+            await SendPongAsync(cts.Token).ConfigureAwait(false);
+
+            while (!cts.IsCancellationRequested && client.IsConnected)
+            {
+                var line = await reader.ReadLineAsync(cts.Token).ConfigureAwait(false);
+                if (line is null)
+                    break;
+
+                var msg = AgentMessage.DeserializeLine(line);
+                if (msg is null)
+                    continue;
+
+                switch (msg.Type)
+                {
+                    case AgentMessageType.Ping:
+                        await SendPongAsync(cts.Token).ConfigureAwait(false);
+                        break;
+
+                    case AgentMessageType.StartScript:
+                        _ = Task.Run(() => StartScriptAsync(msg, cts.Token), cts.Token);
+                        break;
+
+                    case AgentMessageType.StopScript:
+                        if (!string.IsNullOrWhiteSpace(msg.ScriptId))
+                        {
+                            StopScript(msg.ScriptId);
+                        }
+                        break;
+
+                    case AgentMessageType.StopAll:
+                        StopAllScripts();
+                        break;
+
+                    case AgentMessageType.Shutdown:
+                        StopAllScripts();
+                        cts.Cancel();
+                        break;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Clean exit.
+        }
+        finally
+        {
+            StopAllScripts();
+            _writer?.Dispose();
+            _writer = null;
+        }
+
+        return 0;
+    }
+
+    private static async Task StartScriptAsync(AgentMessage request, CancellationToken agentToken)
+    {
+        var scriptId = request.ScriptId ?? "unknown";
+        var executable = request.Executable ?? string.Empty;
+        var arguments = request.Arguments ?? string.Empty;
+        var workingDir = string.IsNullOrWhiteSpace(request.WorkingDirectory)
+            ? Path.GetDirectoryName(executable) ?? Environment.CurrentDirectory
+            : request.WorkingDirectory;
+
+        if (!File.Exists(executable))
+        {
+            await SendAsync(new AgentMessage
+            {
+                Type = AgentMessageType.ScriptExited,
+                ScriptId = scriptId,
+                ExitCode = -1,
+                Message = $"Executable not found: '{executable}'."
+            }).ConfigureAwait(false);
+            return;
+        }
+
+        var managed = new ManagedScriptProcess(CancellationTokenSource.CreateLinkedTokenSource(agentToken));
+        if (!ActiveScripts.TryAdd(scriptId, managed))
+        {
+            managed.Dispose();
+            await SendAsync(new AgentMessage
+            {
+                Type = AgentMessageType.Error,
+                ScriptId = scriptId,
+                Message = $"Script '{scriptId}' is already running in Child Session."
+            }).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = executable,
+                Arguments = arguments,
+                WorkingDirectory = workingDir,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = false
+            };
+
+            var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            managed.Process = process;
+
+            process.OutputDataReceived += (_, e) =>
+            {
+                if (e.Data is not null)
+                {
+                    _ = SendAsync(new AgentMessage
+                    {
+                        Type = AgentMessageType.Log,
+                        ScriptId = scriptId,
+                        LogLevel = LogLevelKind.StdOut,
+                        LogSource = "child:stdout",
+                        Message = e.Data
+                    });
+                }
+            };
+
+            process.ErrorDataReceived += (_, e) =>
+            {
+                if (e.Data is not null)
+                {
+                    _ = SendAsync(new AgentMessage
+                    {
+                        Type = AgentMessageType.Log,
+                        ScriptId = scriptId,
+                        LogLevel = LogLevelKind.StdErr,
+                        LogSource = "child:stderr",
+                        Message = e.Data
+                    });
+                }
+            };
+
+            if (!process.Start())
+            {
+                await SendAsync(new AgentMessage
+                {
+                    Type = AgentMessageType.ScriptExited,
+                    ScriptId = scriptId,
+                    ExitCode = -1,
+                    Message = "Process.Start returned false in Child Session."
+                }).ConfigureAwait(false);
+                return;
+            }
+
+            try
+            {
+                var job = new JobObject();
+                job.AssignProcess(process);
+                managed.Job = job;
+            }
+            catch (Exception ex)
+            {
+                await SendAsync(new AgentMessage
+                {
+                    Type = AgentMessageType.Log,
+                    ScriptId = scriptId,
+                    LogLevel = LogLevelKind.Warning,
+                    LogSource = "ChildAgent",
+                    Message = $"JobObject warning: {ex.Message}"
+                }).ConfigureAwait(false);
+            }
+
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+
+            await SendAsync(new AgentMessage
+            {
+                Type = AgentMessageType.ScriptStarted,
+                ScriptId = scriptId,
+                Message = $"Started PID {process.Id} in Child Session #{Process.GetCurrentProcess().SessionId}."
+            }).ConfigureAwait(false);
+
+            using var reg = managed.Cts.Token.Register(() => managed.TerminateTree());
+
+            try
+            {
+                await process.WaitForExitAsync(managed.Cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                managed.TerminateTree();
+                try { await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); } catch { }
+                await SendAsync(new AgentMessage
+                {
+                    Type = AgentMessageType.ScriptExited,
+                    ScriptId = scriptId,
+                    ExitCode = -1,
+                    WasCancelled = true,
+                    Message = "Terminated in Child Session."
+                }).ConfigureAwait(false);
+                return;
+            }
+
+            await SendAsync(new AgentMessage
+            {
+                Type = AgentMessageType.ScriptExited,
+                ScriptId = scriptId,
+                ExitCode = process.ExitCode,
+                WasCancelled = false
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await SendAsync(new AgentMessage
+            {
+                Type = AgentMessageType.ScriptExited,
+                ScriptId = scriptId,
+                ExitCode = -1,
+                Message = ex.Message
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            ActiveScripts.TryRemove(scriptId, out _);
+            managed.Dispose();
+        }
+    }
+
+    private static void StopScript(string scriptId)
+    {
+        if (ActiveScripts.TryGetValue(scriptId, out var managed))
+        {
+            managed.Cts.Cancel();
+            managed.TerminateTree();
+        }
+    }
+
+    private static void StopAllScripts()
+    {
+        foreach (var kv in ActiveScripts)
+        {
+            kv.Value.Cts.Cancel();
+            kv.Value.TerminateTree();
+        }
+    }
+
+    private static Task SendPongAsync(CancellationToken ct)
+    {
+        using var current = Process.GetCurrentProcess();
+        return SendAsync(new AgentMessage
+        {
+            Type = AgentMessageType.Pong,
+            AgentPid = current.Id,
+            SessionId = (uint)current.SessionId,
+            IsElevated = ChildSessionEnvironmentService.IsAdministrator()
+        }, ct);
+    }
+
+    private static async Task SendAsync(AgentMessage message, CancellationToken ct = default)
+    {
+        await WriteLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_writer is null) return;
+            await _writer.WriteLineAsync(message.SerializeLine().AsMemory(), ct).ConfigureAwait(false);
+            await _writer.FlushAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Pipe may already be closed.
+        }
+        finally
+        {
+            WriteLock.Release();
+        }
+    }
+
+    private static string? ParsePipeName(string[] args)
+    {
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], "--pipe", StringComparison.OrdinalIgnoreCase))
+            {
+                return args[i + 1];
+            }
+        }
+        return null;
+    }
+
+    private sealed class ManagedScriptProcess : IDisposable
+    {
+        public CancellationTokenSource Cts { get; }
+        public Process? Process { get; set; }
+        public JobObject? Job { get; set; }
+
+        public ManagedScriptProcess(CancellationTokenSource cts)
+        {
+            Cts = cts;
+        }
+
+        public void TerminateTree()
+        {
+            try
+            {
+                if (Job is not null)
+                {
+                    Job.Terminate(1);
+                    Job.Dispose();
+                    Job = null;
+                }
+                else if (Process is { HasExited: false })
+                {
+                    Process.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+                // Best effort cleanup.
+            }
+        }
+
+        public void Dispose()
+        {
+            Job?.Dispose();
+            Process?.Dispose();
+            Cts.Dispose();
+        }
+    }
+}

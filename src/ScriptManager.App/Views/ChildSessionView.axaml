@@ -1,0 +1,92 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ScriptManager.App.ViewModels"
+             x:Class="ScriptManager.App.Views.ChildSessionView"
+             x:DataType="vm:ChildSessionViewModel">
+
+    <ScrollViewer>
+        <StackPanel Spacing="16">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Windows 子会话" Classes="page-title" />
+                    <TextBlock Text="{Binding StatusMessage}" Classes="muted" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Content="检测环境" Command="{Binding CheckEnvironmentCommand}" />
+                    <Button Content="一键修复" Command="{Binding RepairEnvironmentCommand}" />
+                </StackPanel>
+            </Grid>
+
+            <!-- 环境检测卡片 -->
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="环境检测" Classes="section-title" />
+
+                    <Grid ColumnDefinitions="220,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Windows 64位系统:" Classes="muted" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding IsWindows64BitDisplay}" FontWeight="SemiBold" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="子会话功能 (WTS):" Classes="muted" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding IsChildSessionsEnabledDisplay}" FontWeight="SemiBold" />
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="远程桌面服务 (TermService):" Classes="muted" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding TermServiceStatus}" FontWeight="SemiBold" />
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="任务计划服务 (Schedule):" Classes="muted" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding ScheduleServiceStatus}" FontWeight="SemiBold" />
+
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="当前子会话 ID:" Classes="muted" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding ActiveSessionDisplay}" FontWeight="SemiBold" />
+
+                        <TextBlock Grid.Row="5" Grid.Column="0" Text="子会话代理 (命名管道):" Classes="muted" />
+                        <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding IsAgentConnectedDisplay}" FontWeight="SemiBold" />
+                    </Grid>
+
+                    <ItemsControl ItemsSource="{Binding Diagnostics}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" Classes="muted" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- 本地回环 RDP 会话控制 -->
+            <Border Classes="card">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="本地回环 RDP 会话控制" Classes="section-title" />
+
+                    <Grid ColumnDefinitions="220,*" RowDefinitions="Auto,Auto" RowSpacing="10">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="连接状态:" VerticalAlignment="Center" Classes="muted" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ConnectionStatusText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="桌面分辨率:" VerticalAlignment="Center" Classes="muted" />
+                        <ComboBox Grid.Row="1" Grid.Column="1"
+                                  Width="240"
+                                  ItemsSource="{Binding ResolutionPresets}"
+                                  SelectedItem="{Binding SelectedResolution}"
+                                  IsEnabled="{Binding CanConnect}" />
+                    </Grid>
+
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8" Margin="0,4,0,0">
+                        <Button Content="连接子会话"
+                                Classes="accent"
+                                Command="{Binding ConnectCommand}"
+                                IsEnabled="{Binding CanConnect}" />
+                        <Button Content="断开连接"
+                                Command="{Binding DisconnectCommand}"
+                                IsEnabled="{Binding CanDisconnect}" />
+                        <Button Content="显示预览"
+                                Command="{Binding ShowPreviewCommand}"
+                                IsEnabled="{Binding IsConnected}" />
+                        <Button Content="隐藏预览"
+                                Command="{Binding HidePreviewCommand}"
+                                IsEnabled="{Binding IsConnected}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

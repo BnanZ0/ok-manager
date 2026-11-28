@@ -1,0 +1,22 @@
+{
+  "id": "maa",
+  "name": "MAA（明日方舟助手）",
+  "description": "明日方舟自动化助手，以绿色便携压缩包分发，仅支持在主桌面会话运行。",
+  "category": "游戏自动化",
+  "homepageUrl": "https://github.com/MaaAssistantArknights/MaaAssistantArknights",
+  "source": {
+    "type": "GitHubRelease",
+    "repo": "MaaAssistantArknights/MaaAssistantArknights",
+    "assetPattern": "MAA-v*-win-x64.zip|MAA-*-win-x64.7z|*.zip",
+    "includePrereleases": false,
+    "installerType": "Archive",
+    "stripTopLevelDirectory": true
+  },
+  "installDirectory": "installed/maa",
+  "executable": "MAA.exe",
+  "arguments": "",
+  "workingDirectory": "",
+  "requiresAdmin": false,
+  "supportsChildSession": false,
+  "defaultSessionMode": "MainDesktop"
+}
