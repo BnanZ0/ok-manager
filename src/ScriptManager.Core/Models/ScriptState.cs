@@ -38,6 +38,9 @@ public sealed class AppState
 
     /// <summary>Check GitHub for a newer OK-Manager when the app starts.</summary>
     public bool AutoCheckAppUpdate { get; set; } = true;
+
+    /// <summary>OK-Manager version of the previous start, to announce an update once. Null on first run.</summary>
+    public string? LastRunVersion { get; set; }
     public Dictionary<string, InstalledScriptState> Scripts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Ids of the catalog projects the user has added, in display order. Empty on first run.</summary>

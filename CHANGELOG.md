@@ -3,6 +3,10 @@
 Each release has a `## vX.Y.Z (YYYY-MM-DD)` section. The release workflow copies the section of the
 tagged version into the GitHub release notes, and OK-Manager shows it as the update notes.
 
+## v0.1.4 (2026-11-28)
+- The window title shows the running version.
+- After an update, the first start says "OK-Manager updated from vX to vY" in the status bar and the log.
+
 ## v0.1.3 (2026-11-28)
 - In-app updates download only the files changed since the previous release: about 0.3 MB instead of about 60 MB. Unchanged files such as the .NET runtime are no longer downloaded again; when versions were skipped and local files differ, the full package is used instead.
 - Release packages are 7z: `-update.7z` (update) and `-full.7z` (the whole app, also usable as a portable copy). v0.1.2 and earlier cannot read the new format; upgrade once with the installer.

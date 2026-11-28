@@ -108,8 +108,25 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ActiveNavKey = "Scripts";
 
         _logHub.LogInfo("system", $"OK-Manager 已启动，已添加 {ScriptsVm.Scripts.Count} 个项目。", "系统");
+        AnnounceVersionChange();
         _ = RefreshChildEnvironmentAsync();
         _ = SettingsVm.CheckOnStartupAsync();
+    }
+
+    /// <summary>Tells the user once that OK-Manager was updated (or downgraded) since the last start.</summary>
+    private void AnnounceVersionChange()
+    {
+        var current = AppUpdateService.CurrentVersion;
+        var previous = AppState.LastRunVersion;
+        if (string.Equals(previous, current, StringComparison.OrdinalIgnoreCase)) return;
+
+        if (previous is not null)
+        {
+            StatusBarText = $"OK-Manager 已从 v{previous} 更新到 v{current}。";
+            _logHub.LogInfo("system", StatusBarText, "系统");
+        }
+        AppState.LastRunVersion = current;
+        _ = StateStore.SaveAsync(AppState);
     }
 
     private void WireHandlers()
@@ -496,6 +513,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private string _statusBarText = "就绪";
+
+    public string WindowTitle { get; } = $"OK-Manager v{AppUpdateService.CurrentVersion} — 自动化脚本管理器";
 
     public bool IsScriptsSelected => ActiveNavKey == "Scripts";
     public bool IsQueueSelected => ActiveNavKey == "Queue";

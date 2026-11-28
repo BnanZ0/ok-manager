@@ -9,7 +9,7 @@
         x:Class="ScriptManager.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Icon="/Assets/avalonia-logo.ico"
-        Title="OK-Manager — 自动化脚本管理器">
+        Title="{Binding WindowTitle}">
 
     <Design.DataContext>
         <vm:MainViewModel />
