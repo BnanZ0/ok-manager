@@ -88,6 +88,64 @@ public sealed class AppUpdateTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_app, AppUpdateService.CleanupListName)));
     }
 
+    private static string Sha256(string text)
+        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+
+    private static void WriteHashedManifest(string dir, params (string Path, string Content)[] files)
+    {
+        var manifest = new AppFileManifest
+        {
+            Version = "1.1.0",
+            Files = files.Select(f => new AppFileEntry { Path = f.Path, Sha256 = Sha256(f.Content) }).ToList()
+        };
+        File.WriteAllText(Path.Combine(dir, AppUpdateService.FileManifestName), JsonSerializer.Serialize(manifest));
+    }
+
+    [Fact]
+    public void UpdatePackage_WithOnlyChangedFiles_KeepsUnchangedAndRemovesDropped()
+    {
+        // Installed 1.0.0: runtime (unchanged in 1.1.0), app exe (changed), Dropped.dll (gone in 1.1.0).
+        Write(_app, "coreclr.dll", "runtime");
+        Write(_app, "ScriptManager.App.exe", "exe 1.0");
+        Write(_app, "Dropped.dll", "old");
+        WriteManifest(_app, "coreclr.dll", "ScriptManager.App.exe", "Dropped.dll");
+
+        // Update package for 1.1.0: only the changed exe and the full file list.
+        Write(_payload, "ScriptManager.App.exe", "exe 1.1");
+        WriteHashedManifest(_payload, ("coreclr.dll", "runtime"), ("ScriptManager.App.exe", "exe 1.1"));
+
+        Assert.Empty(AppUpdateService.FindMissingFiles(_payload, _app));
+        AppUpdateService.ApplyUpdate(_payload, _app);
+
+        Assert.Equal("runtime", File.ReadAllText(Path.Combine(_app, "coreclr.dll")));
+        Assert.Equal("exe 1.1", File.ReadAllText(Path.Combine(_app, "ScriptManager.App.exe")));
+        Assert.False(File.Exists(Path.Combine(_app, "Dropped.dll")));
+    }
+
+    [Fact]
+    public void FindMissingFiles_ReportsFilesTheInstalledCopyLacksOrHasInAnotherVersion()
+    {
+        // The user skipped a release that upgraded Avalonia: the update package does not carry it.
+        Write(_app, "Avalonia.Base.dll", "avalonia 11");
+        Write(_app, "ScriptManager.App.exe", "exe 1.0");
+        Write(_payload, "ScriptManager.App.exe", "exe 1.2");
+        WriteHashedManifest(_payload,
+            ("Avalonia.Base.dll", "avalonia 12"),
+            ("NewLib.dll", "new"),
+            ("ScriptManager.App.exe", "exe 1.2"));
+
+        var missing = AppUpdateService.FindMissingFiles(_payload, _app);
+
+        Assert.Equal(new[] { "Avalonia.Base.dll", "NewLib.dll" }, missing.OrderBy(m => m));
+    }
+
+    [Fact]
+    public void FindMissingFiles_RejectsPayloadWithoutFileList()
+    {
+        Write(_payload, "ScriptManager.App.exe", "exe");
+        Assert.Equal(new[] { AppUpdateService.FileManifestName }, AppUpdateService.FindMissingFiles(_payload, _app));
+    }
+
     [Fact]
     public void ApplyUpdate_RollsBackEverything_WhenAFileCannotBeReplaced()
     {

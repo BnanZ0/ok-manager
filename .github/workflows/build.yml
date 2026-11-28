@@ -36,7 +36,8 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          # Pinned SDK = pinned .NET runtime, so update packages do not carry an unplanned runtime change.
+          global-json-file: global.json
 
       - name: Resolve version
         id: version
@@ -71,9 +72,39 @@ jobs:
             Write-Warning "Chinese installer translation not downloaded: $_"
           }
 
+      - name: Fetch previous release file list
+        id: base
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The update package holds only the files that changed since the latest published release.
+          $tags = gh release list --repo $env:GITHUB_REPOSITORY --exclude-drafts --exclude-pre-releases --limit 20 --json tagName --jq '.[].tagName'
+          $prev = @($tags | Where-Object { $_ -and $_ -ne $env:GITHUB_REF_NAME })[0]
+          if (-not $prev) { Write-Host 'No previous release.'; exit 0 }
+          $dir = Join-Path $env:RUNNER_TEMP 'base'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          gh release download $prev --repo $env:GITHUB_REPOSITORY --pattern 'OK-Manager-*-files.json' --dir $dir
+          $manifest = Get-ChildItem $dir -Filter '*-files.json' | Select-Object -First 1
+          if (-not $manifest) {
+            # Releases before v0.1.3 only carry the list inside their update zip.
+            gh release download $prev --repo $env:GITHUB_REPOSITORY --pattern 'OK-Manager-*-update.zip' --dir $dir
+            $zip = Get-ChildItem $dir -Filter '*-update.zip' | Select-Object -First 1
+            if (-not $zip) { Write-Host "No file list in $prev."; exit 0 }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+            try {
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('app-files.json'), (Join-Path $dir 'prev-files.json'))
+            } finally { $archive.Dispose() }
+            $manifest = Get-Item (Join-Path $dir 'prev-files.json')
+          }
+          Write-Host "Diffing against $prev"
+          "manifest=$($manifest.FullName)" >> $env:GITHUB_OUTPUT
+          exit 0  # a failed "gh release download" above must not fail the step
+
       - name: Build packages
         shell: pwsh
-        run: ./tools/build-release.ps1 -Version '${{ steps.version.outputs.version }}'
+        run: ./tools/build-release.ps1 -Version '${{ steps.version.outputs.version }}' -BaseManifest '${{ steps.base.outputs.manifest }}'
 
       - name: Upload packages
         uses: actions/upload-artifact@v4

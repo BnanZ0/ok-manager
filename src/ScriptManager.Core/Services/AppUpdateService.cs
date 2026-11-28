@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
@@ -19,17 +18,32 @@ public sealed class AppUpdateInfo
     /// <summary>Update notes: the changelog sections of every version newer than the running one.</summary>
     public string Notes { get; init; } = string.Empty;
 
-    /// <summary>The update-only package. Null when the release has none (the user must run the installer).</summary>
-    public string? PackageName { get; init; }
-    public string? PackageUrl { get; init; }
-    public long PackageSize { get; init; }
-    public string? PackageSha256 { get; init; }
+    /// <summary>Files changed since the previous release. Null when the release has none.</summary>
+    public AppUpdatePackage? UpdatePackage { get; init; }
+
+    /// <summary>The whole app, used when the update package is not enough. Null when the release has none.</summary>
+    public AppUpdatePackage? FullPackage { get; init; }
+
+    /// <summary>False when the release has no package the app can apply (the user must run the installer).</summary>
+    public bool CanApply => UpdatePackage is not null || FullPackage is not null;
+
+    /// <summary>Expected download size: the update package when there is one.</summary>
+    public long DownloadSize => (UpdatePackage ?? FullPackage)?.Size ?? 0;
 }
+
+public sealed record AppUpdatePackage(string Name, string Url, long Size, string? Sha256);
 
 /// <summary>
 /// Self-update of OK-Manager from its GitHub releases. A release carries
-/// <c>OK-Manager-vX.Y.Z-setup.exe</c> (full installer) and <c>OK-Manager-vX.Y.Z-update.zip</c>
-/// (the app folder only), which this service downloads and applies in place.
+/// <list type="bullet">
+/// <item><c>OK-Manager-vX.Y.Z-setup.exe</c>: the full installer, for new installs;</item>
+/// <item><c>OK-Manager-vX.Y.Z-update.7z</c>: only the files changed since the previous release, plus the complete
+/// file list (<c>app-files.json</c>, with hashes);</item>
+/// <item><c>OK-Manager-vX.Y.Z-full.7z</c>: the whole app.</item>
+/// </list>
+/// The updater downloads the small update package and checks every file it does not contain against the
+/// installed copy by hash. Only when one differs (the user skipped a release that changed it) does it fall
+/// back to the full package.
 /// <para>
 /// Applying works while the app is running: Windows lets a loaded exe or DLL be renamed, so each file
 /// being replaced is moved aside to <c>*.old</c> and the new one copied in. Any failure rolls every
@@ -40,7 +54,8 @@ public sealed class AppUpdateInfo
 public sealed class AppUpdateService : IDisposable
 {
     public const string DefaultRepo = "ok-oldking/ok-manager";
-    public const string UpdatePackagePattern = "OK-Manager-*-update.zip";
+    public const string UpdatePackagePattern = "OK-Manager-*-update.7z";
+    public const string FullPackagePattern = "OK-Manager-*-full.7z";
     public const string FileManifestName = "app-files.json";
     public const string CleanupListName = "update-cleanup.txt";
     public const string AppExecutableName = "ScriptManager.App.exe";
@@ -98,7 +113,6 @@ public sealed class AppUpdateService : IDisposable
         if (CompareVersions(latest, currentVersion) <= 0)
             return null;
 
-        var asset = GitHubReleaseService.SelectBestAsset(release.Assets, UpdatePackagePattern);
         var notes = await FetchNotesAsync(release, currentVersion, latest, cancellationToken).ConfigureAwait(false);
 
         return new AppUpdateInfo
@@ -108,12 +122,13 @@ public sealed class AppUpdateService : IDisposable
             PublishedAt = release.PublishedAt,
             ReleaseUrl = release.HtmlUrl,
             Notes = notes,
-            PackageName = asset?.Name,
-            PackageUrl = asset?.BrowserDownloadUrl,
-            PackageSize = asset?.Size ?? 0,
-            PackageSha256 = ParseSha256Digest(asset?.Digest)
+            UpdatePackage = ToPackage(GitHubReleaseService.SelectBestAsset(release.Assets, UpdatePackagePattern)),
+            FullPackage = ToPackage(GitHubReleaseService.SelectBestAsset(release.Assets, FullPackagePattern))
         };
     }
+
+    private static AppUpdatePackage? ToPackage(GitHubReleaseService.GitHubAssetDto? asset)
+        => asset is null ? null : new AppUpdatePackage(asset.Name, asset.BrowserDownloadUrl, asset.Size, ParseSha256Digest(asset.Digest));
 
     /// <summary>
     /// Update notes: the changelog at the release tag, cut to the versions after the current one.
@@ -205,13 +220,18 @@ public sealed class AppUpdateService : IDisposable
             : null;
     }
 
-    /// <summary>Downloads and verifies the update package and extracts it. Returns the extracted folder.</summary>
+    /// <summary>
+    /// Downloads what is needed to update <paramref name="targetDir"/> and returns the extracted folder for
+    /// <see cref="ApplyUpdate"/>: the small update package when the installed copy has every other file of the
+    /// new version, otherwise the full package.
+    /// </summary>
     public async Task<string> DownloadAsync(
         AppUpdateInfo update,
+        string targetDir,
         IProgress<InstallProgressReport>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(update.PackageUrl) || string.IsNullOrWhiteSpace(update.PackageName))
+        if (!update.CanApply)
             throw new InvalidOperationException("该版本没有提供更新包，请下载完整安装包进行安装。");
 
         var workDir = Path.Combine(_paths.DownloadsDirectory, "app-update");
@@ -219,12 +239,42 @@ public sealed class AppUpdateService : IDisposable
             Directory.Delete(workDir, recursive: true);
         Directory.CreateDirectory(workDir);
 
-        var packagePath = Path.Combine(workDir, Path.GetFileName(update.PackageName));
-        using (var response = await _http.GetAsync(update.PackageUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+        if (update.UpdatePackage is { } delta)
+        {
+            var payload = await DownloadAndExtractAsync(delta, workDir, "update", progress, cancellationToken).ConfigureAwait(false);
+            progress?.Report(new InstallProgressReport("校验中", 94, Detail: "正在核对本地文件..."));
+            var missing = await Task.Run(() => FindMissingFiles(payload, targetDir), cancellationToken).ConfigureAwait(false);
+            if (missing.Count == 0)
+                return payload;
+
+            if (update.FullPackage is null)
+            {
+                throw new InvalidOperationException(
+                    $"更新包缺少 {missing.Count} 个文件（如 {missing[0]}），且该版本没有完整包，请下载完整安装包进行安装。");
+            }
+            Directory.Delete(payload, recursive: true);
+        }
+
+        var full = await DownloadAndExtractAsync(update.FullPackage!, workDir, "full", progress, cancellationToken).ConfigureAwait(false);
+        var stillMissing = FindMissingFiles(full, targetDir);
+        if (stillMissing.Count > 0)
+            throw new InvalidOperationException($"完整包无效：缺少 {stillMissing[0]}。");
+        return full;
+    }
+
+    private async Task<string> DownloadAndExtractAsync(
+        AppUpdatePackage package,
+        string workDir,
+        string folderName,
+        IProgress<InstallProgressReport>? progress,
+        CancellationToken cancellationToken)
+    {
+        var packagePath = Path.Combine(workDir, Path.GetFileName(package.Name));
+        using (var response = await _http.GetAsync(package.Url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                    .ConfigureAwait(false))
         {
             response.EnsureSuccessStatusCode();
-            var total = response.Content.Headers.ContentLength ?? update.PackageSize;
+            var total = response.Content.Headers.ContentLength ?? package.Size;
             await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             await using var target = new FileStream(packagePath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true);
 
@@ -239,38 +289,72 @@ public sealed class AppUpdateService : IDisposable
                 if (DateTime.UtcNow - lastReport > TimeSpan.FromMilliseconds(150))
                 {
                     lastReport = DateTime.UtcNow;
-                    var pct = total > 0 ? received * 85.0 / total : 0;
+                    var pct = total > 0 ? received * 80.0 / total : 0;
                     progress?.Report(new InstallProgressReport("下载中", pct, received, total));
                 }
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(update.PackageSha256))
+        if (!string.IsNullOrWhiteSpace(package.Sha256))
         {
-            progress?.Report(new InstallProgressReport("校验中", 88, Detail: "正在校验 SHA-256..."));
+            progress?.Report(new InstallProgressReport("校验中", 82, Detail: "正在校验 SHA-256..."));
             var actual = await InstallerService.ComputeSha256Async(packagePath, cancellationToken).ConfigureAwait(false);
-            if (!string.Equals(actual, update.PackageSha256, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(actual, package.Sha256, StringComparison.OrdinalIgnoreCase))
             {
                 File.Delete(packagePath);
-                throw new InvalidOperationException($"更新包 SHA-256 校验失败（期望 {update.PackageSha256}，实际 {actual}）。");
+                throw new InvalidOperationException($"{package.Name} SHA-256 校验失败（期望 {package.Sha256}，实际 {actual}）。");
             }
         }
 
-        progress?.Report(new InstallProgressReport("解压中", 92, Detail: "正在解压更新包..."));
-        var payloadDir = Path.Combine(workDir, "payload");
-        // ExtractToDirectory refuses entries that would land outside the target folder.
-        await Task.Run(() => ZipFile.ExtractToDirectory(packagePath, payloadDir), cancellationToken).ConfigureAwait(false);
+        progress?.Report(new InstallProgressReport("解压中", 86, Detail: $"正在解压 {package.Name}..."));
+        var payloadDir = Path.Combine(workDir, folderName);
+        // Rejects entries that would land outside payloadDir.
+        await InstallerService.ExtractArchiveAsync(packagePath, payloadDir, stripTopLevelDirectory: false, progress: null, cancellationToken)
+            .ConfigureAwait(false);
         File.Delete(packagePath);
-
-        if (!File.Exists(Path.Combine(payloadDir, AppExecutableName)))
-            throw new InvalidOperationException($"更新包无效：缺少 {AppExecutableName}。");
-
         return payloadDir;
     }
 
     /// <summary>
+    /// Files of the new version (per the payload's <c>app-files.json</c>) that are neither in the payload nor
+    /// already installed in <paramref name="targetDir"/> with the same SHA-256. Empty means the payload is enough.
+    /// </summary>
+    public static List<string> FindMissingFiles(string payloadDir, string targetDir)
+    {
+        var manifest = ReadFileManifest(Path.Combine(payloadDir, FileManifestName));
+        if (manifest is null || manifest.Files.Count == 0)
+            return new List<string> { FileManifestName };
+        if (!manifest.Files.Any(f => string.Equals(f.Path, AppExecutableName, StringComparison.OrdinalIgnoreCase)))
+            return new List<string> { AppExecutableName };
+
+        var missing = new List<string>();
+        foreach (var entry in manifest.Files)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Path) || !IsSafeRelative(entry.Path) || IsProtected(entry.Path))
+                continue;
+            if (File.Exists(Path.Combine(payloadDir, entry.Path)))
+                continue;
+
+            var installed = Path.Combine(targetDir, entry.Path);
+            if (!File.Exists(installed) || string.IsNullOrWhiteSpace(entry.Sha256) ||
+                !string.Equals(ComputeSha256(installed), entry.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                missing.Add(entry.Path);
+            }
+        }
+
+        return missing;
+    }
+
+    private static string ComputeSha256(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
+    }
+
+    /// <summary>
     /// Replaces the app files in <paramref name="targetDir"/> with those in <paramref name="payloadDir"/>.
-    /// Files listed in the installed <c>app-files.json</c> but missing from the new version are removed.
+    /// Files listed in the installed <c>app-files.json</c> but not in the new version's are removed.
     /// All-or-nothing: on failure every change is undone and the exception rethrown.
     /// </summary>
     public static void ApplyUpdate(string payloadDir, string targetDir)
@@ -282,7 +366,15 @@ public sealed class AppUpdateService : IDisposable
             .Select(f => Path.GetRelativePath(payloadDir, f))
             .Where(rel => !IsProtected(rel))
             .ToList();
-        var newSet = new HashSet<string>(newFiles.Select(NormalizeRelative), StringComparer.OrdinalIgnoreCase);
+
+        // The new version's files: its file list when it has one (an update package holds only the changed
+        // files; the rest are already installed), otherwise what the payload contains.
+        var newVersionFiles = ReadFileManifest(Path.Combine(payloadDir, FileManifestName))?.Files
+            .Select(f => f.Path)
+            .Append(FileManifestName)
+            .Concat(newFiles)
+            ?? newFiles;
+        var newSet = new HashSet<string>(newVersionFiles.Select(NormalizeRelative), StringComparer.OrdinalIgnoreCase);
 
         var removed = (ReadFileManifest(Path.Combine(targetDir, FileManifestName))?.Files ?? new List<AppFileEntry>())
             .Select(f => f.Path)

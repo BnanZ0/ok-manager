@@ -182,9 +182,9 @@ public partial class SettingsViewModel : ViewModelBase
             }
             else
             {
-                UpdateStatus = update.PackageUrl is null
+                UpdateStatus = !update.CanApply
                     ? "该版本没有更新包，请前往发布页下载完整安装包。"
-                    : $"发现新版本 {update.TagName}。";
+                    : $"发现新版本 {update.TagName}（更新包 {FormatSize(update.DownloadSize)}）。";
                 UpdateFound?.Invoke(update);
             }
         }
@@ -198,7 +198,10 @@ public partial class SettingsViewModel : ViewModelBase
         }
     }
 
-    private bool CanInstallAppUpdate() => AvailableUpdate?.PackageUrl is not null && !IsCheckingUpdate && !IsUpdating;
+    private bool CanInstallAppUpdate() => AvailableUpdate?.CanApply == true && !IsCheckingUpdate && !IsUpdating;
+
+    private static string FormatSize(long bytes)
+        => bytes >= 1024 * 1024 ? $"{bytes / 1048576.0:F1} MB" : $"{Math.Max(1, bytes / 1024)} KB";
 
     [RelayCommand(CanExecute = nameof(CanInstallAppUpdate))]
     private async Task InstallAppUpdateAsync()
@@ -219,10 +222,10 @@ public partial class SettingsViewModel : ViewModelBase
             {
                 UpdateProgress = r.Percentage;
                 UpdateStatus = r.TotalBytes > 0
-                    ? $"{r.Stage} {r.BytesTransferred / 1048576.0:F1} / {r.TotalBytes / 1048576.0:F1} MB"
+                    ? $"{r.Stage} {FormatSize(r.BytesTransferred)} / {FormatSize(r.TotalBytes)}"
                     : r.Detail ?? r.Stage;
             });
-            var payload = await _updateService.DownloadAsync(update, progress);
+            var payload = await _updateService.DownloadAsync(update, AppContext.BaseDirectory, progress);
 
             UpdateStatus = "正在替换文件...";
             UpdateProgress = 96;
