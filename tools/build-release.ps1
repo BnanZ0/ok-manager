@@ -35,7 +35,9 @@ if (Test-Path $OutputDir) { Remove-Item -Recurse -Force $OutputDir }
 New-Item -ItemType Directory -Force $publishDir | Out-Null
 
 if (-not $SkipTests) {
-    Invoke-Checked 'dotnet' @('test', (Join-Path $repo 'ScriptManager.sln'), '-c', 'Release', '-nologo', '-v', 'minimal')
+    # Build the whole solution first: the pipe test runs the real agent, which the test project does not reference.
+    Invoke-Checked 'dotnet' @('build', (Join-Path $repo 'ScriptManager.sln'), '-c', 'Release', '-nologo', '-v', 'minimal')
+    Invoke-Checked 'dotnet' @('test', (Join-Path $repo 'ScriptManager.sln'), '-c', 'Release', '--no-build', '-nologo', '-v', 'minimal')
 }
 
 # App and agent are both self-contained and share one folder, so the .NET runtime ships only once.
