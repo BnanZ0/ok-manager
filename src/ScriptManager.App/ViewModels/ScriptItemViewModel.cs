@@ -45,18 +45,22 @@ public partial class ScriptItemViewModel : ViewModelBase
     public string Category => Manifest.Category;
     public string SourceSummary => IsLocal
         ? $"本地: {InstallDirectory}"
-        : DescribeSource(Manifest.Source);
+        : UsesGit
+            ? $"Git Clone: {InstallDirectory}"
+            : DescribeSource(Manifest.Source);
 
     public static string DescribeSource(DownloadSource source) => source.Type switch
     {
         DownloadSourceType.MirrorChyan => $"Mirror酱: {source.ResourceId}",
         DownloadSourceType.Local => "本地已有安装",
+        DownloadSourceType.GitCheckout => "本地 Git Clone",
         DownloadSourceType.GitHubRelease => $"GitHub 仓库: {source.Repo}",
         _ => $"直链下载: {source.DirectUrl}"
     };
     public bool RequiresAdmin => Manifest.RequiresAdmin;
     public bool UsesMirrorChyan => Manifest.Source.Type == DownloadSourceType.MirrorChyan;
     public bool IsLocal => Manifest.Source.Type == DownloadSourceType.Local;
+    public bool UsesGit => Manifest.Source.Type == DownloadSourceType.GitCheckout;
     public bool CanDownload => !IsLocal;
     public bool SupportsChildSession => Manifest.SupportsChildSession;
     public string InstallDirectory => _paths.ResolveInstallDirectory(Manifest);
@@ -126,9 +130,11 @@ public partial class ScriptItemViewModel : ViewModelBase
         }
     }
 
-    public string InstallButtonText => !IsInstalled
-        ? "安装"
-        : HasUpdate ? "更新" : "重新安装";
+    public string InstallButtonText => UsesGit
+        ? (IsInstalled && HasUpdate ? "更新" : "同步依赖")
+        : !IsInstalled
+            ? "安装"
+            : HasUpdate ? "更新" : "重新安装";
 
     public string StatusBadgeText => RunState switch
     {

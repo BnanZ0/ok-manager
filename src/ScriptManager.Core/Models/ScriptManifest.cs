@@ -17,7 +17,10 @@ public enum DownloadSourceType
     MirrorChyan,
 
     /// <summary>An existing install the user pointed at; nothing is downloaded.</summary>
-    Local
+    Local,
+
+    /// <summary>A local git clone of the project's source, updated with git and pip.</summary>
+    GitCheckout
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

@@ -16,6 +16,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly GitHubReleaseService _gitHubReleaseService;
     private readonly MirrorChyanService _mirrorChyanService;
     private readonly ReleaseResolverService _releaseService;
+    private readonly GitCheckoutService _gitCheckoutService;
+    private readonly PyAppifyUpdateService _pyAppifyService;
     private readonly InstallerService _installerService;
     private readonly MainDesktopScriptRunner _mainRunner;
     private readonly ChildSessionPipeHost _pipeHost;
@@ -51,7 +53,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _logHub = new LogHubService(Paths);
         _gitHubReleaseService = new GitHubReleaseService();
         _mirrorChyanService = new MirrorChyanService(() => AppState.MirrorChyanCdk);
-        _releaseService = new ReleaseResolverService(_gitHubReleaseService, _mirrorChyanService);
+        _gitCheckoutService = new GitCheckoutService(_logHub);
+        _pyAppifyService = new PyAppifyUpdateService(_logHub);
+        _releaseService = new ReleaseResolverService(
+            _gitHubReleaseService, _mirrorChyanService, _gitCheckoutService, _pyAppifyService, Paths);
         _installerService = new InstallerService(Paths, _logHub);
         _mainRunner = new MainDesktopScriptRunner(Paths, _logHub, new Win32ProcessJobFactory());
         _pipeHost = new ChildSessionPipeHost(_logHub);
@@ -210,10 +215,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         try
         {
-            var release = item.LatestRelease ?? await _releaseService.CheckLatestReleaseAsync(item.Manifest, ct);
-            item.LatestRelease = release;
-            dialog.SetStage($"准备下载 {release.TagName}...");
-
             var progress = new Progress<InstallProgressReport>(report =>
             {
                 item.ProgressPercent = report.Percentage;
@@ -223,16 +224,53 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 dialog.Report(report);
             });
 
-            await _installerService.InstallAsync(item.Manifest, release, progress, ct);
+            string installedVersion;
+            if (item.UsesGit)
+            {
+                // Local git clone: pull/checkout when an update was found, else just sync dependencies.
+                var checkout = item.InstallDirectory;
+                if (item.IsInstalled && item.HasUpdate && item.LatestRelease is { } target)
+                {
+                    dialog.SetStage($"正在更新到 {target.TagName}...");
+                    await _gitCheckoutService.UpdateAsync(item.Manifest, target, progress, ct);
+                }
+                else
+                {
+                    dialog.SetStage("正在同步依赖...");
+                    await _gitCheckoutService.SyncDependenciesAsync(item.Manifest, progress, ct);
+                }
+                installedVersion = await _gitCheckoutService.GetCurrentVersionAsync(checkout, ct);
+            }
+            else if (_releaseService.FindIncrementalApp(item.Manifest) is { } pyApp)
+            {
+                // Installed from GitHub: update incrementally with git instead of downloading the package.
+                var release = item.LatestRelease is { AssetName: "pyappify" } known
+                    ? known
+                    : await _pyAppifyService.CheckLatestAsync(item.Manifest, pyApp, ct);
+                item.LatestRelease = release;
+                dialog.SetStage($"正在增量更新到 {release.TagName}...");
+                await _pyAppifyService.UpdateAsync(item.Manifest, pyApp, release.TagName, progress, ct);
+                installedVersion = release.TagName;
+            }
+            else
+            {
+                var release = item.LatestRelease is { AssetDownloadUrl.Length: > 0 } known
+                    ? known
+                    : await _releaseService.CheckLatestReleaseAsync(item.Manifest, ct);
+                item.LatestRelease = release;
+                dialog.SetStage($"准备下载 {release.TagName}...");
+                await _installerService.InstallAsync(item.Manifest, release, progress, ct);
+                installedVersion = release.TagName;
+            }
 
-            item.InstalledVersion = release.TagName;
+            item.InstalledVersion = installedVersion;
             item.RefreshInstallStatus();
             await ScriptsVm.SaveScriptStateAsync(item);
 
             item.ProgressPercent = 100;
             item.RunState = ScriptRunState.Idle;
-            item.StatusMessage = $"已安装 {release.TagName}";
-            StatusBarText = $"已安装「{item.Name}」（{release.TagName}）。";
+            item.StatusMessage = $"已安装 {installedVersion}";
+            StatusBarText = $"「{item.Name}」已就绪（{installedVersion}）。";
 
             dialog.RequestClose();
             await dialogClosed;

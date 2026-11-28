@@ -208,6 +208,7 @@ public partial class ScriptsViewModel : ViewModelBase
             SourceOptions.Add(new SourceOptionViewModel(source.Type, source));
         }
         SourceOptions.Add(new SourceOptionViewModel(DownloadSourceType.Local, null));
+        SourceOptions.Add(new SourceOptionViewModel(DownloadSourceType.GitCheckout, null));
 
         SourceError = string.Empty;
         SelectedProject = project;
@@ -227,6 +228,24 @@ public partial class ScriptsViewModel : ViewModelBase
         var project = SelectedProject;
         if (option is null || project is null) return;
         SourceError = string.Empty;
+
+        if (option.Type == DownloadSourceType.GitCheckout)
+        {
+            if (PickFolderHandler is null) return;
+            var repoFolder = await PickFolderHandler($"选择 {project.Name} 的 git 仓库文件夹");
+            if (string.IsNullOrWhiteSpace(repoFolder)) return;
+
+            var gitError = ManifestService.ValidateGitCheckout(repoFolder);
+            if (gitError is not null)
+            {
+                SourceError = gitError;
+                return;
+            }
+
+            // Adding a clone sets up its dependencies (creates .venv if needed, pip install).
+            await AddProjectWithSourceAsync(project.Manifest, option, Path.GetFullPath(repoFolder));
+            return;
+        }
 
         if (option.Type == DownloadSourceType.Local)
         {
@@ -343,7 +362,7 @@ public partial class ScriptsViewModel : ViewModelBase
 
         var state = GetOrCreateState(id);
         state.SourceType = option.Type;
-        state.LocalDirectory = option.Type == DownloadSourceType.Local ? localDirectory : null;
+        state.LocalDirectory = option.Type is DownloadSourceType.Local or DownloadSourceType.GitCheckout ? localDirectory : null;
         if (!_appState.AddedProjectIds.Contains(id, StringComparer.OrdinalIgnoreCase))
         {
             _appState.AddedProjectIds.Add(id);
@@ -373,7 +392,8 @@ public partial class ScriptsViewModel : ViewModelBase
         if (item is null || !item.CanRemove || ConfirmHandler is null) return;
 
         var installDir = item.InstallDirectory;
-        var hasFiles = Directory.Exists(installDir) && Directory.EnumerateFileSystemEntries(installDir).Any();
+        // A git clone is the user's source code: uninstalling only removes it from the list.
+        var hasFiles = !item.UsesGit && Directory.Exists(installDir) && Directory.EnumerateFileSystemEntries(installDir).Any();
 
         string message;
         if (hasFiles)
@@ -386,6 +406,10 @@ public partial class ScriptsViewModel : ViewModelBase
             }
 
             message = $"将永久删除「{item.Name}」的安装文件夹及其中的所有文件（包括配置），且无法恢复：\n\n{installDir}";
+        }
+        else if (item.UsesGit)
+        {
+            message = $"将从列表中移除「{item.Name}」。git 仓库中的文件不会被删除：\n\n{installDir}";
         }
         else
         {
@@ -402,7 +426,10 @@ public partial class ScriptsViewModel : ViewModelBase
             {
                 await UninstallService.DeleteDirectoryAsync(installDir);
             }
-            await UninstallService.DeleteDirectoryAsync(Path.Combine(_paths.DownloadsDirectory, item.Id));
+            if (!item.UsesGit)
+            {
+                await UninstallService.DeleteDirectoryAsync(Path.Combine(_paths.DownloadsDirectory, item.Id));
+            }
         }
         catch (Exception ex)
         {

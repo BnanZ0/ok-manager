@@ -134,8 +134,8 @@ public sealed class ManifestService
         if (source.Type == DownloadSourceType.MirrorChyan && string.IsNullOrWhiteSpace(source.ResourceId))
             return "MirrorChyan source requires 'source.resourceId'.";
 
-        if (source.Type == DownloadSourceType.Local)
-            return "'local' is chosen by the user when adding a project and cannot be listed in a manifest.";
+        if (source.Type is DownloadSourceType.Local or DownloadSourceType.GitCheckout)
+            return $"'{source.Type}' is chosen by the user when adding a project and cannot be listed in a manifest.";
 
         return null;
     }
@@ -150,6 +150,19 @@ public sealed class ManifestService
             JsonSerializer.Serialize(catalogManifest, JsonOptions), JsonOptions)!;
         copy.ManifestPath = catalogManifest.ManifestPath;
 
+        if (sourceType == DownloadSourceType.GitCheckout && !string.IsNullOrWhiteSpace(localDirectory))
+        {
+            // Run the clone's main script with its own virtual environment.
+            var checkout = Path.GetFullPath(localDirectory);
+            var profile = GitCheckoutService.ReadProfile(checkout);
+            copy.Source = new DownloadSource { Type = DownloadSourceType.GitCheckout };
+            copy.InstallDirectory = checkout;
+            copy.Executable = GitCheckoutService.ResolvePythonPath(checkout);
+            copy.Arguments = $"-X utf8 -u \"{profile.MainScript}\"";
+            copy.WorkingDirectory = checkout;
+            return copy;
+        }
+
         if (sourceType == DownloadSourceType.Local && !string.IsNullOrWhiteSpace(localDirectory))
         {
             copy.Source = new DownloadSource { Type = DownloadSourceType.Local };
@@ -162,6 +175,22 @@ public sealed class ManifestService
             : null;
         copy.Source = chosen ?? copy.GetDownloadSources()[0];
         return copy;
+    }
+
+    /// <summary>
+    /// Validates a folder picked for "使用本地 Git Clone": a git checkout containing the profile's
+    /// main script. Returns an error message, or null when it is usable.
+    /// </summary>
+    public static string? ValidateGitCheckout(string folder)
+    {
+        if (!GitCheckoutService.IsGitCheckout(folder))
+            return $"「{folder}」不是 git 仓库（没有 .git）。请选择 git clone 下来的源码文件夹。";
+
+        var profile = GitCheckoutService.ReadProfile(folder);
+        if (!File.Exists(Path.Combine(folder, profile.MainScript)))
+            return $"「{folder}」中没有找到 {profile.MainScript}。";
+
+        return null;
     }
 
     /// <summary>
