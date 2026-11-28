@@ -120,6 +120,12 @@ public sealed class MainDesktopScriptRunner : IScriptSessionRunner, IDisposable
             try
             {
                 await process.WaitForExitAsync(active.Cts.Token).ConfigureAwait(false);
+
+                if (active.Job is { ActiveProcessCount: > 0 } job)
+                {
+                    _logs.LogInfo(manifest.Id, $"启动器已退出（退出码 {process.ExitCode}），等待其子进程结束...", "运行器");
+                    await job.WaitForAllProcessesExitAsync(active.Cts.Token).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException)
             {

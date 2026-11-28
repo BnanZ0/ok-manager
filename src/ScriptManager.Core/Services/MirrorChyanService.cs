@@ -1,0 +1,161 @@
+using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using ScriptManager.Core.Models;
+
+namespace ScriptManager.Core.Services;
+
+/// <summary>
+/// Resolves the latest version and download link of a resource published on MirrorChyan
+/// (https://mirrorchyan.com). A valid CDK is required for the response to include a download URL.
+/// </summary>
+public sealed class MirrorChyanService : IDisposable
+{
+    public const string ApiBaseUrl = "https://mirrorchyan.com/api/resources";
+    private const string ClientUserAgent = "OK-Manager";
+
+    private readonly HttpClient _http;
+    private readonly bool _ownsHttpClient;
+    private readonly Func<string?> _cdkProvider;
+
+    public MirrorChyanService(Func<string?> cdkProvider, HttpClient? httpClient = null)
+    {
+        _cdkProvider = cdkProvider;
+        if (httpClient is not null)
+        {
+            _http = httpClient;
+            _ownsHttpClient = false;
+        }
+        else
+        {
+            _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue(ClientUserAgent, "1.0"));
+            _ownsHttpClient = true;
+        }
+    }
+
+    public async Task<ReleaseInfo> CheckLatestReleaseAsync(
+        ScriptManifest manifest,
+        string? currentVersion = null,
+        CancellationToken cancellationToken = default)
+    {
+        var source = manifest.Source;
+        if (string.IsNullOrWhiteSpace(source.ResourceId))
+            throw new InvalidOperationException("MirrorChyan source requires 'source.resourceId'.");
+
+        var cdk = _cdkProvider()?.Trim();
+        if (string.IsNullOrWhiteSpace(cdk))
+        {
+            throw new InvalidOperationException("未设置 Mirror酱 CDK，请点击「设置 CDK」填写。");
+        }
+
+        var url = BuildLatestUrl(source, cdk, currentVersion);
+        using var response = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+
+        LatestResponseDto? dto;
+        try
+        {
+            dto = JsonSerializer.Deserialize<LatestResponseDto>(body);
+        }
+        catch (JsonException)
+        {
+            throw new HttpRequestException(
+                $"Mirror酱 返回了无法解析的响应（HTTP {(int)response.StatusCode}）。");
+        }
+
+        if (dto is null)
+            throw new HttpRequestException($"Mirror酱 返回空响应（HTTP {(int)response.StatusCode}）。");
+
+        if (dto.Code != 0)
+            throw new InvalidOperationException(DescribeError(dto.Code, dto.Msg));
+
+        var data = dto.Data ?? throw new InvalidOperationException("Mirror酱 响应中缺少 data 字段。");
+        if (string.IsNullOrWhiteSpace(data.Url))
+        {
+            throw new InvalidOperationException(
+                "Mirror酱 未返回下载地址，请确认 CDK 有效且属于该资源。");
+        }
+
+        var ext = string.IsNullOrWhiteSpace(source.PackageExtension) ? ".7z" : source.PackageExtension.Trim();
+        if (!ext.StartsWith('.')) ext = "." + ext;
+
+        return new ReleaseInfo
+        {
+            TagName = data.VersionName,
+            Version = GitHubReleaseService.NormalizeVersion(data.VersionName),
+            Name = data.VersionName,
+            PublishedAt = null,
+            HtmlUrl = manifest.HomepageUrl,
+            AssetName = $"{SanitizeFileName(source.ResourceId)}-{SanitizeFileName(data.VersionName)}{ext}",
+            AssetDownloadUrl = data.Url,
+            AssetSizeBytes = data.FileSize,
+            IsPrerelease = !string.Equals(data.Channel, "stable", StringComparison.OrdinalIgnoreCase),
+            Sha256 = string.IsNullOrWhiteSpace(data.Sha256) ? null : data.Sha256
+        };
+    }
+
+    public static string BuildLatestUrl(DownloadSource source, string cdk, string? currentVersion)
+    {
+        var query = new List<string>
+        {
+            "cdk=" + Uri.EscapeDataString(cdk),
+            "user_agent=" + Uri.EscapeDataString(ClientUserAgent)
+        };
+
+        if (!string.IsNullOrWhiteSpace(source.Channel))
+            query.Add("channel=" + Uri.EscapeDataString(source.Channel.Trim()));
+        if (!string.IsNullOrWhiteSpace(source.Os))
+            query.Add("os=" + Uri.EscapeDataString(source.Os.Trim()));
+        if (!string.IsNullOrWhiteSpace(source.Arch))
+            query.Add("arch=" + Uri.EscapeDataString(source.Arch.Trim()));
+        if (!string.IsNullOrWhiteSpace(currentVersion))
+            query.Add("current_version=" + Uri.EscapeDataString(currentVersion.Trim()));
+
+        return $"{ApiBaseUrl}/{Uri.EscapeDataString(source.ResourceId!.Trim())}/latest?{string.Join('&', query)}";
+    }
+
+    public static string DescribeError(int code, string? msg) => code switch
+    {
+        1001 => $"Mirror酱 请求参数错误: {msg}",
+        7001 => "Mirror酱 CDK 已过期，请续费或更换 CDK。",
+        7002 => "Mirror酱 CDK 无效，请检查 CDK 是否填写正确。",
+        7003 => "Mirror酱 CDK 今日下载次数已达上限，请明天再试。",
+        7004 => "Mirror酱 CDK 类型与该资源不匹配。",
+        7005 => "Mirror酱 CDK 已被封禁。",
+        8001 => "Mirror酱 未找到该资源（请检查资源 ID、系统或架构参数）。",
+        8002 => "Mirror酱 系统参数无效。",
+        8003 => "Mirror酱 架构参数无效。",
+        8004 => "Mirror酱 更新通道参数无效。",
+        _ => $"Mirror酱 返回错误 {code}: {msg}"
+    };
+
+    private static string SanitizeFileName(string value)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        return new string(value.Trim().Select(c => invalid.Contains(c) ? '_' : c).ToArray());
+    }
+
+    public void Dispose()
+    {
+        if (_ownsHttpClient)
+            _http.Dispose();
+    }
+
+    private sealed class LatestResponseDto
+    {
+        [JsonPropertyName("code")] public int Code { get; set; }
+        [JsonPropertyName("msg")] public string? Msg { get; set; }
+        [JsonPropertyName("data")] public LatestDataDto? Data { get; set; }
+    }
+
+    private sealed class LatestDataDto
+    {
+        [JsonPropertyName("version_name")] public string VersionName { get; set; } = string.Empty;
+        [JsonPropertyName("version_number")] public long VersionNumber { get; set; }
+        [JsonPropertyName("url")] public string? Url { get; set; }
+        [JsonPropertyName("sha256")] public string? Sha256 { get; set; }
+        [JsonPropertyName("channel")] public string? Channel { get; set; }
+        [JsonPropertyName("filesize")] public long FileSize { get; set; }
+    }
+}

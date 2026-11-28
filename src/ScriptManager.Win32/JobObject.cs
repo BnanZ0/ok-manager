@@ -18,6 +18,7 @@ public sealed class JobObject : IProcessJob
 {
     private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
     private const int JobObjectExtendedLimitInformation = 9;
+    private const int JobObjectBasicAccountingInformation = 1;
 
     private IntPtr _handle;
     private bool _disposed;
@@ -78,6 +79,25 @@ public sealed class JobObject : IProcessJob
         TerminateJobObject(_handle, exitCode);
     }
 
+    public int ActiveProcessCount
+    {
+        get
+        {
+            if (_disposed || _handle == IntPtr.Zero) return 0;
+            if (!QueryInformationJobObject(
+                    _handle,
+                    JobObjectBasicAccountingInformation,
+                    out var info,
+                    (uint)Marshal.SizeOf<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>(),
+                    IntPtr.Zero))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "QueryInformationJobObject failed.");
+            }
+
+            return (int)info.ActiveProcesses;
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -108,6 +128,19 @@ public sealed class JobObject : IProcessJob
         public UIntPtr Affinity;
         public uint PriorityClass;
         public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+    {
+        public long TotalUserTime;
+        public long TotalKernelTime;
+        public long ThisPeriodTotalUserTime;
+        public long ThisPeriodTotalKernelTime;
+        public uint TotalPageFaultCount;
+        public uint TotalProcesses;
+        public uint ActiveProcesses;
+        public uint TotalTerminatedProcesses;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -142,6 +175,15 @@ public sealed class JobObject : IProcessJob
         int jobObjectInfoClass,
         IntPtr lpJobObjectInfo,
         uint cbJobObjectInfoLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryInformationJobObject(
+        IntPtr hJob,
+        int jobObjectInfoClass,
+        out JOBOBJECT_BASIC_ACCOUNTING_INFORMATION lpJobObjectInfo,
+        uint cbJobObjectInfoLength,
+        IntPtr lpReturnLength);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

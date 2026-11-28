@@ -52,6 +52,11 @@ public sealed class ManifestService
                     continue;
                 }
 
+                if (manifest.Sources.Count > 0)
+                {
+                    manifest.Source = manifest.Sources[0];
+                }
+
                 var validationError = Validate(manifest);
                 if (validationError is not null)
                 {
@@ -108,16 +113,73 @@ public sealed class ManifestService
         if (manifest.Source is null)
             return "Missing required field 'source'.";
 
-        if (manifest.Source.Type == DownloadSourceType.GitHubRelease &&
-            string.IsNullOrWhiteSpace(manifest.Source.Repo))
+        foreach (var source in manifest.GetDownloadSources())
         {
-            return "GitHubRelease source requires 'source.repo' (owner/repo).";
+            var sourceError = ValidateSource(source);
+            if (sourceError is not null)
+                return sourceError;
         }
 
-        if (manifest.Source.Type == DownloadSourceType.DirectUrl &&
-            string.IsNullOrWhiteSpace(manifest.Source.DirectUrl))
-        {
+        return null;
+    }
+
+    public static string? ValidateSource(DownloadSource source)
+    {
+        if (source.Type == DownloadSourceType.GitHubRelease && string.IsNullOrWhiteSpace(source.Repo))
+            return "GitHubRelease source requires 'source.repo' (owner/repo).";
+
+        if (source.Type == DownloadSourceType.DirectUrl && string.IsNullOrWhiteSpace(source.DirectUrl))
             return "DirectUrl source requires 'source.directUrl'.";
+
+        if (source.Type == DownloadSourceType.MirrorChyan && string.IsNullOrWhiteSpace(source.ResourceId))
+            return "MirrorChyan source requires 'source.resourceId'.";
+
+        if (source.Type == DownloadSourceType.Local)
+            return "'local' is chosen by the user when adding a project and cannot be listed in a manifest.";
+
+        return null;
+    }
+
+    /// <summary>
+    /// Builds the manifest a project actually runs with: the catalog manifest with the download source
+    /// the user chose, or pointed at an existing install folder for a local project.
+    /// </summary>
+    public static ScriptManifest CreateEffectiveManifest(ScriptManifest catalogManifest, DownloadSourceType? sourceType, string? localDirectory)
+    {
+        var copy = JsonSerializer.Deserialize<ScriptManifest>(
+            JsonSerializer.Serialize(catalogManifest, JsonOptions), JsonOptions)!;
+        copy.ManifestPath = catalogManifest.ManifestPath;
+
+        if (sourceType == DownloadSourceType.Local && !string.IsNullOrWhiteSpace(localDirectory))
+        {
+            copy.Source = new DownloadSource { Type = DownloadSourceType.Local };
+            copy.InstallDirectory = Path.GetFullPath(localDirectory);
+            return copy;
+        }
+
+        var chosen = sourceType is { } type
+            ? copy.GetDownloadSources().FirstOrDefault(s => s.Type == type)
+            : null;
+        copy.Source = chosen ?? copy.GetDownloadSources()[0];
+        return copy;
+    }
+
+    /// <summary>
+    /// Finds the folder holding the manifest's executable: the selected folder itself, or one of its
+    /// direct subfolders (users often pick the parent of the extracted folder).
+    /// </summary>
+    public static string? FindLocalInstallDirectory(ScriptManifest manifest, string selectedFolder)
+    {
+        if (string.IsNullOrWhiteSpace(selectedFolder) || !Directory.Exists(selectedFolder))
+            return null;
+
+        if (File.Exists(Path.Combine(selectedFolder, manifest.Executable)))
+            return Path.GetFullPath(selectedFolder);
+
+        foreach (var sub in Directory.EnumerateDirectories(selectedFolder))
+        {
+            if (File.Exists(Path.Combine(sub, manifest.Executable)))
+                return Path.GetFullPath(sub);
         }
 
         return null;

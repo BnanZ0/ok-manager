@@ -14,6 +14,19 @@ public sealed class InstallerService : IDisposable
     private readonly HttpClient _http;
     private readonly bool _ownsHttpClient;
 
+    // SharpCompress caps LZMA/LZMA2 dictionaries at 64 MiB by default as a guard against untrusted input.
+    // Packages come from the publishers configured in scripts/*.json (MirrorChyan ones are SHA-256
+    // verified first), and 7-Zip "ultra" archives such as OK-WW's use a 64 MiB+ dictionary.
+    private const long MaxLzmaDictionaryBytes = 1536L * 1024 * 1024;
+
+    static InstallerService()
+    {
+        if (DictionarySizeLimits.Lzma < MaxLzmaDictionaryBytes)
+            DictionarySizeLimits.Lzma = MaxLzmaDictionaryBytes;
+        if (DictionarySizeLimits.Lzma2 < MaxLzmaDictionaryBytes)
+            DictionarySizeLimits.Lzma2 = MaxLzmaDictionaryBytes;
+    }
+
     public InstallerService(AppPaths paths, LogHubService logs, HttpClient? httpClient = null)
     {
         _paths = paths;
@@ -49,9 +62,24 @@ public sealed class InstallerService : IDisposable
         Directory.CreateDirectory(downloadDir);
         var packagePath = Path.Combine(downloadDir, release.AssetName);
 
-        _logs.LogInfo(manifest.Id, $"正在下载 {release.AssetName}（{release.AssetDownloadUrl}）...", "安装器");
+        // Log only the host: MirrorChyan download links carry a per-CDK token.
+        var host = Uri.TryCreate(release.AssetDownloadUrl, UriKind.Absolute, out var uri) ? uri.Host : "?";
+        _logs.LogInfo(manifest.Id, $"正在从 {host} 下载 {release.AssetName}...", "安装器");
         await DownloadFileAsync(release.AssetDownloadUrl, packagePath, release.AssetSizeBytes, progress, cancellationToken)
             .ConfigureAwait(false);
+
+        if (!string.IsNullOrWhiteSpace(release.Sha256))
+        {
+            progress?.Report(new InstallProgressReport("校验中", 70, Detail: "正在校验 SHA-256..."));
+            var actual = await ComputeSha256Async(packagePath, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(actual, release.Sha256.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(packagePath);
+                throw new InvalidOperationException(
+                    $"安装包 SHA-256 校验失败（期望 {release.Sha256}，实际 {actual}），已删除下载文件。");
+            }
+            _logs.LogInfo(manifest.Id, "安装包 SHA-256 校验通过。", "安装器");
+        }
 
         await InstallLocalPackageAsync(manifest, packagePath, installDir, progress, cancellationToken)
             .ConfigureAwait(false);
@@ -70,6 +98,15 @@ public sealed class InstallerService : IDisposable
         }
 
         progress?.Report(new InstallProgressReport("安装完成", 100, Detail: $"已安装 {release.TagName}"));
+
+        try { File.Delete(packagePath); } catch { /* best effort: packages can be hundreds of MB */ }
+    }
+
+    public static async Task<string> ComputeSha256Async(string path, CancellationToken cancellationToken = default)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, useAsync: true);
+        var hash = await System.Security.Cryptography.SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
     public async Task InstallLocalPackageAsync(
@@ -201,32 +238,41 @@ public sealed class InstallerService : IDisposable
         var totalBytes = response.Content.Headers.ContentLength ?? expectedSize;
         var tempPath = destinationPath + ".part";
 
-        await using (var sourceStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
-        await using (var targetStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+        try
         {
-            var buffer = new byte[81920];
-            long totalRead = 0;
-            int read;
-            var lastReported = DateTimeOffset.MinValue;
-
-            while ((read = await sourceStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            await using (var sourceStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
+            await using (var targetStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
             {
-                await targetStream.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                totalRead += read;
+                var buffer = new byte[81920];
+                long totalRead = 0;
+                int read;
+                var lastReported = DateTimeOffset.MinValue;
 
-                var now = DateTimeOffset.UtcNow;
-                if ((now - lastReported).TotalMilliseconds >= 120)
+                while ((read = await sourceStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
                 {
-                    lastReported = now;
-                    var pct = totalBytes > 0 ? Math.Clamp((double)totalRead / totalBytes * 70.0, 0, 70) : 35;
-                    progress?.Report(new InstallProgressReport(
-                        "下载中",
-                        pct,
-                        totalRead,
-                        totalBytes,
-                        FormatTransfer(totalRead, totalBytes)));
+                    await targetStream.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    totalRead += read;
+
+                    var now = DateTimeOffset.UtcNow;
+                    if ((now - lastReported).TotalMilliseconds >= 120)
+                    {
+                        lastReported = now;
+                        var pct = totalBytes > 0 ? Math.Clamp((double)totalRead / totalBytes * 70.0, 0, 70) : 35;
+                        progress?.Report(new InstallProgressReport(
+                            "下载中",
+                            pct,
+                            totalRead,
+                            totalBytes,
+                            FormatTransfer(totalRead, totalBytes)));
+                    }
                 }
             }
+        }
+        catch
+        {
+            // Cancelled or failed: don't leave a partial download behind.
+            try { File.Delete(tempPath); } catch { }
+            throw;
         }
 
         File.Move(tempPath, destinationPath, overwrite: true);
@@ -312,11 +358,21 @@ public sealed class InstallerService : IDisposable
             : null;
 
         var destFull = Path.GetFullPath(destinationDirectory);
-        for (var i = 0; i < entries.Count; i++)
+        var total = entries.Count;
+        var done = 0;
+
+        // Read entries sequentially: opening each entry on its own in a solid 7z archive makes
+        // SharpCompress re-decompress the block from its start every time (quadratic; OK-WW's
+        // ~97k-file archive would take hours).
+        using var reader = archive.ExtractAllEntries();
+        while (reader.MoveToNextEntry())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var entry = entries[i];
-            var relativePath = StripPrefix(entry.Key!, commonPrefix);
+            var entry = reader.Entry;
+            if (entry.IsDirectory || string.IsNullOrWhiteSpace(entry.Key))
+                continue;
+
+            var relativePath = StripPrefix(entry.Key, commonPrefix);
             if (string.IsNullOrWhiteSpace(relativePath))
                 continue;
 
@@ -325,16 +381,16 @@ public sealed class InstallerService : IDisposable
             if (!string.IsNullOrWhiteSpace(targetDir))
                 Directory.CreateDirectory(targetDir);
 
-            entry.WriteToFile(targetPath, new ExtractionOptions
+            using (var output = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None))
             {
-                ExtractFullPath = false,
-                Overwrite = true
-            });
+                reader.WriteEntryTo(output);
+            }
 
-            if (i % 10 == 0 || i == entries.Count - 1)
+            done++;
+            if (done % 200 == 0 || done == total)
             {
-                var pct = 70.0 + (double)(i + 1) / Math.Max(1, entries.Count) * 28.0;
-                progress?.Report(new InstallProgressReport("解压中", pct, Detail: $"{i + 1}/{entries.Count} 个文件"));
+                var pct = 70.0 + (double)done / Math.Max(1, total) * 28.0;
+                progress?.Report(new InstallProgressReport("解压中", pct, Detail: $"{done}/{total} 个文件"));
             }
         }
     }

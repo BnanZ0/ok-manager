@@ -32,7 +32,7 @@ public sealed class ManifestAndInstallerTests : IDisposable
 
         Assert.Empty(result.Errors);
         Assert.Contains(result.Manifests, m => m.Id == "maa" && !m.SupportsChildSession && m.DefaultSessionMode == ExecutionSessionMode.MainDesktop);
-        Assert.Contains(result.Manifests, m => m.Id == "ok-ww" && m.SupportsChildSession && m.DefaultSessionMode == ExecutionSessionMode.ChildSession);
+        Assert.Contains(result.Manifests, m => m.Id == "okww" && m.Source.Type == DownloadSourceType.MirrorChyan && m.Source.ResourceId == "okww" && m.SupportsChildSession && m.DefaultSessionMode == ExecutionSessionMode.ChildSession);
     }
 
     [Fact]

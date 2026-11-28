@@ -13,7 +13,9 @@ namespace ScriptManager.App.ViewModels;
 public partial class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly LogHubService _logHub;
-    private readonly GitHubReleaseService _releaseService;
+    private readonly GitHubReleaseService _gitHubReleaseService;
+    private readonly MirrorChyanService _mirrorChyanService;
+    private readonly ReleaseResolverService _releaseService;
     private readonly InstallerService _installerService;
     private readonly MainDesktopScriptRunner _mainRunner;
     private readonly ChildSessionPipeHost _pipeHost;
@@ -46,7 +48,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         AppState = StateStore.Load();
 
         _logHub = new LogHubService(Paths);
-        _releaseService = new GitHubReleaseService();
+        _gitHubReleaseService = new GitHubReleaseService();
+        _mirrorChyanService = new MirrorChyanService(() => AppState.MirrorChyanCdk);
+        _releaseService = new ReleaseResolverService(_gitHubReleaseService, _mirrorChyanService);
         _installerService = new InstallerService(Paths, _logHub);
         _mainRunner = new MainDesktopScriptRunner(Paths, _logHub, new Win32ProcessJobFactory());
         _pipeHost = new ChildSessionPipeHost(_logHub);
@@ -96,7 +100,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ThemeLabel = AppState.ThemePreference;
         ApplyTheme(AppState.ThemePreference);
 
-        _logHub.LogInfo("system", $"OK-Manager 已启动，共加载 {ScriptsVm.Scripts.Count} 个脚本配置。", "系统");
+        _logHub.LogInfo("system", $"OK-Manager 已启动，已添加 {ScriptsVm.Scripts.Count} 个项目。", "系统");
         _ = RefreshChildEnvironmentAsync();
     }
 
@@ -106,6 +110,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ScriptsVm.InstallOrUpdateHandler = InstallOrUpdateAsync;
         ScriptsVm.StartScriptHandler = StartScriptAsync;
         ScriptsVm.StopScriptHandler = StopScriptAsync;
+        ScriptsVm.ProjectAdded += script =>
+        {
+            LogsVm.EnsureScriptFilter(script.Id);
+            StatusBarText = $"已添加项目「{script.Name}」。";
+        };
 
         ScriptsVm.EnqueueScriptHandler = script =>
         {
@@ -155,6 +164,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private async Task CheckUpdateAsync(ScriptItemViewModel item)
     {
+        if (item.IsLocal) return;
+
         item.RunState = ScriptRunState.CheckingUpdate;
         item.StatusMessage = "正在检查最新版本...";
         StatusBarText = $"正在检查「{item.Name}」更新...";
@@ -180,17 +191,28 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private async Task InstallOrUpdateAsync(ScriptItemViewModel item)
+    /// <summary>Set by the main window: shows the modal install window and completes when it closes.</summary>
+    public Func<InstallDialogViewModel, Task>? ShowInstallDialogHandler { get; set; }
+
+    private async Task<InstallResult> InstallOrUpdateAsync(ScriptItemViewModel item)
     {
+        if (item.IsLocal) return InstallResult.Success;
+
+        using var cts = new CancellationTokenSource();
+        var ct = cts.Token;
+        var dialog = new InstallDialogViewModel(item.Name, cts);
+        var dialogClosed = ShowInstallDialogHandler?.Invoke(dialog) ?? Task.CompletedTask;
+
         item.RunState = ScriptRunState.Installing;
         item.ProgressPercent = 0;
-        item.StatusMessage = "正在获取发布信息...";
+        item.StatusMessage = "正在获取版本信息...";
         StatusBarText = $"正在安装「{item.Name}」...";
 
         try
         {
-            var release = item.LatestRelease ?? await _releaseService.CheckLatestReleaseAsync(item.Manifest);
+            var release = item.LatestRelease ?? await _releaseService.CheckLatestReleaseAsync(item.Manifest, ct);
             item.LatestRelease = release;
+            dialog.SetStage($"准备下载 {release.TagName}...");
 
             var progress = new Progress<InstallProgressReport>(report =>
             {
@@ -198,9 +220,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 item.StatusMessage = string.IsNullOrWhiteSpace(report.Detail)
                     ? $"{report.Stage}（{report.Percentage:F0}%）"
                     : $"{report.Stage}: {report.Detail}";
+                dialog.Report(report);
             });
 
-            await _installerService.InstallAsync(item.Manifest, release, progress);
+            await _installerService.InstallAsync(item.Manifest, release, progress, ct);
 
             item.InstalledVersion = release.TagName;
             item.RefreshInstallStatus();
@@ -210,6 +233,23 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             item.RunState = ScriptRunState.Idle;
             item.StatusMessage = $"已安装 {release.TagName}";
             StatusBarText = $"已安装「{item.Name}」（{release.TagName}）。";
+
+            dialog.RequestClose();
+            await dialogClosed;
+            return InstallResult.Success;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            item.RefreshInstallStatus();
+            item.ProgressPercent = 0;
+            item.RunState = ScriptRunState.Idle;
+            item.StatusMessage = "已取消安装。";
+            _logHub.LogInfo(item.Id, "用户取消了下载安装。", "安装器");
+            StatusBarText = $"{item.Name}: 已取消安装。";
+
+            dialog.RequestClose();
+            await dialogClosed;
+            return InstallResult.WasCancelled;
         }
         catch (Exception ex)
         {
@@ -217,6 +257,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             item.StatusMessage = $"安装失败: {ex.Message}";
             _logHub.LogError(item.Id, $"安装失败: {ex.Message}", "安装器");
             StatusBarText = $"{item.Name}: 安装失败。";
+
+            // Keep the window open showing the error until the user closes it.
+            dialog.Fail(ex.Message);
+            await dialogClosed;
+            return InstallResult.Failed(ex.Message);
         }
     }
 
@@ -489,7 +534,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _mainRunner.Dispose();
         _childController.Dispose();
         _installerService.Dispose();
-        _releaseService.Dispose();
+        _mirrorChyanService.Dispose();
+        _gitHubReleaseService.Dispose();
         _logHub.Dispose();
     }
 }

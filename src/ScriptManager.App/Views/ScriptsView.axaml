@@ -4,122 +4,287 @@
              x:Class="ScriptManager.App.Views.ScriptsView"
              x:DataType="vm:ScriptsViewModel">
 
-    <DockPanel LastChildFill="True">
-        <!-- 顶部栏 -->
-        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
-            <StackPanel Spacing="4">
-                <TextBlock Text="脚本管理" Classes="page-title" />
-                <TextBlock Text="{Binding BannerMessage}" Classes="muted" />
-            </StackPanel>
+    <Grid>
+        <DockPanel LastChildFill="True">
+            <!-- 顶部栏 -->
+            <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="项目管理" Classes="page-title" />
+                    <TextBlock Text="{Binding BannerMessage}" Classes="muted" />
+                </StackPanel>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button Content="检查全部更新"
-                        Command="{Binding CheckAllUpdatesCommand}"
-                        IsEnabled="{Binding !IsBusyAll}" />
-                <Button Content="重载配置"
-                        Command="{Binding ReloadManifestsCommand}" />
-                <Button Content="配置目录"
-                        Command="{Binding OpenManifestsFolderCommand}" />
-            </StackPanel>
-        </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Content="+ 添加项目"
+                            Classes="accent"
+                            Command="{Binding OpenAddProjectCommand}" />
+                    <Button Content="检查全部更新"
+                            Command="{Binding CheckAllUpdatesCommand}"
+                            IsVisible="{Binding HasProjects}"
+                            IsEnabled="{Binding !IsBusyAll}" />
+                    <Button Content="重载配置"
+                            Command="{Binding ReloadManifestsCommand}" />
+                    <Button Content="配置目录"
+                            Command="{Binding OpenManifestsFolderCommand}" />
+                </StackPanel>
+            </Grid>
 
-        <!-- 配置加载警告 -->
-        <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding LoadWarnings}" Margin="0,0,0,10">
-            <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                    <Border Background="#33D97706" CornerRadius="6" Padding="10,6" Margin="0,0,0,4">
-                        <TextBlock Text="{Binding}" FontSize="12" />
-                    </Border>
-                </DataTemplate>
-            </ItemsControl.ItemTemplate>
-        </ItemsControl>
-
-        <!-- 脚本列表卡片 -->
-        <ScrollViewer>
-            <ItemsControl ItemsSource="{Binding Scripts}">
+            <!-- 配置加载警告 -->
+            <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding LoadWarnings}" Margin="0,0,0,10">
                 <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:ScriptItemViewModel">
-                        <Border Classes="card" Margin="0,0,0,12">
-                            <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
-                                <!-- 标题与标签 -->
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <StackPanel Spacing="3">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" />
-                                            <Border Classes="badge">
-                                                <TextBlock Text="{Binding StatusBadgeText}" FontSize="11" FontWeight="SemiBold" />
-                                            </Border>
-                                            <Border Classes="badge" IsVisible="{Binding SupportsChildSession}">
-                                                <TextBlock Text="支持子会话" FontSize="11" />
-                                            </Border>
-                                            <Border Classes="badge" IsVisible="{Binding RequiresAdmin}">
-                                                <TextBlock Text="需要管理员" FontSize="11" />
-                                            </Border>
-                                        </StackPanel>
-                                        <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap" />
-                                    </StackPanel>
-
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
-                                        <ComboBox Width="136"
-                                                  ItemsSource="{Binding AvailableSessionModes}"
-                                                  SelectedItem="{Binding SelectedSessionModeOption}"
-                                                  ToolTip.Tip="选择运行会话模式" />
-                                    </StackPanel>
-                                </Grid>
-
-                                <!-- 版本与来源信息 -->
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                                    <StackPanel Spacing="2">
-                                        <TextBlock Text="{Binding VersionDisplay}" FontSize="12" FontWeight="Medium" />
-                                        <TextBlock Text="{Binding SourceSummary}" Classes="muted" />
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding StatusMessage}"
-                                               Classes="muted"
-                                               VerticalAlignment="Center" />
-                                </Grid>
-
-                                <!-- 进度条 -->
-                                <ProgressBar Minimum="0"
-                                             Maximum="100"
-                                             Value="{Binding ProgressPercent}"
-                                             IsVisible="{Binding IsBusy}"
-                                             Height="5" />
-
-                                <!-- 操作按钮 -->
-                                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
-                                    <Button Content="启动"
-                                            Classes="accent"
-                                            Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).StartScriptCommand}"
-                                            CommandParameter="{Binding}"
-                                            IsEnabled="{Binding CanStart}" />
-                                    <Button Content="停止"
-                                            Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).StopScriptCommand}"
-                                            CommandParameter="{Binding}"
-                                            IsEnabled="{Binding CanStop}" />
-                                    <Button Content="{Binding InstallButtonText}"
-                                            Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).InstallOrUpdateCommand}"
-                                            CommandParameter="{Binding}"
-                                            IsEnabled="{Binding !IsBusy}" />
-                                    <Button Content="检查更新"
-                                            Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).CheckUpdateCommand}"
-                                            CommandParameter="{Binding}"
-                                            IsEnabled="{Binding !IsBusy}" />
-                                    <Button Content="+ 加入队列"
-                                            Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).EnqueueScriptCommand}"
-                                            CommandParameter="{Binding}" />
-                                    <Button Content="查看日志"
-                                            Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).ViewLogsCommand}"
-                                            CommandParameter="{Binding}" />
-                                    <Button Content="打开目录"
-                                            Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).OpenInstallFolderCommand}"
-                                            CommandParameter="{Binding}" />
-                                </WrapPanel>
-                            </Grid>
+                    <DataTemplate>
+                        <Border Background="#33D97706" CornerRadius="6" Padding="10,6" Margin="0,0,0,4">
+                            <TextBlock Text="{Binding}" FontSize="12" />
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-        </ScrollViewer>
-    </DockPanel>
+
+            <!-- 空状态：尚未添加任何项目 -->
+            <StackPanel DockPanel.Dock="Top"
+                        IsVisible="{Binding HasNoProjects}"
+                        HorizontalAlignment="Center"
+                        Margin="0,96,0,0"
+                        Spacing="12">
+                <TextBlock Text="还没有添加任何项目" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock Text="添加一个项目后，即可下载安装并启动它。" Classes="muted" HorizontalAlignment="Center" />
+                <Button Content="+ 添加项目"
+                        Classes="accent"
+                        HorizontalAlignment="Center"
+                        Padding="20,8"
+                        Command="{Binding OpenAddProjectCommand}" />
+            </StackPanel>
+
+            <!-- 项目列表卡片 -->
+            <ScrollViewer IsVisible="{Binding HasProjects}">
+                <ItemsControl ItemsSource="{Binding Scripts}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ScriptItemViewModel">
+                            <Border Classes="card" Margin="0,0,0,12">
+                                <StackPanel Spacing="12">
+                                    <!-- 标题、标签与会话模式 -->
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                        <StackPanel Spacing="4">
+                                            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                                                <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <Border Classes="badge" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding StatusBadgeText}" FontSize="11" FontWeight="SemiBold" />
+                                                </Border>
+                                                <Border Classes="badge" VerticalAlignment="Center" IsVisible="{Binding SupportsChildSession}">
+                                                    <TextBlock Text="支持子会话" FontSize="11" />
+                                                </Border>
+                                                <Border Classes="badge" VerticalAlignment="Center" IsVisible="{Binding RequiresAdmin}">
+                                                    <TextBlock Text="需要管理员" FontSize="11" />
+                                                </Border>
+                                            </WrapPanel>
+                                            <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap" />
+                                        </StackPanel>
+
+                                        <ComboBox Grid.Column="1"
+                                                  Width="136"
+                                                  VerticalAlignment="Top"
+                                                  ItemsSource="{Binding AvailableSessionModes}"
+                                                  SelectedItem="{Binding SelectedSessionModeOption}"
+                                                  ToolTip.Tip="选择运行会话模式" />
+                                    </Grid>
+
+                                    <!-- 版本、来源与状态 -->
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                        <StackPanel Spacing="2">
+                                            <TextBlock Text="{Binding VersionDisplay}" FontSize="12" FontWeight="Medium" />
+                                            <TextBlock Text="{Binding SourceSummary}" Classes="muted" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding StatusMessage}"
+                                                   Classes="muted"
+                                                   MaxWidth="420"
+                                                   TextWrapping="Wrap"
+                                                   TextAlignment="Right"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
+
+                                    <!-- 进度条 -->
+                                    <ProgressBar Minimum="0"
+                                                 Maximum="100"
+                                                 Value="{Binding ProgressPercent}"
+                                                 IsVisible="{Binding IsBusy}"
+                                                 Height="5" />
+
+                                    <!-- 操作按钮 -->
+                                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                                        <Button Content="启动"
+                                                Classes="accent"
+                                                Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).StartScriptCommand}"
+                                                CommandParameter="{Binding}"
+                                                IsEnabled="{Binding CanStart}" />
+                                        <Button Content="停止"
+                                                Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).StopScriptCommand}"
+                                                CommandParameter="{Binding}"
+                                                IsEnabled="{Binding CanStop}" />
+                                        <Button Content="{Binding InstallButtonText}"
+                                                IsVisible="{Binding CanDownload}"
+                                                Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).InstallOrUpdateCommand}"
+                                                CommandParameter="{Binding}"
+                                                IsEnabled="{Binding !IsBusy}" />
+                                        <Button Content="检查更新"
+                                                IsVisible="{Binding CanDownload}"
+                                                Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).CheckUpdateCommand}"
+                                                CommandParameter="{Binding}"
+                                                IsEnabled="{Binding !IsBusy}" />
+                                        <Button Content="设置 CDK"
+                                                IsVisible="{Binding UsesMirrorChyan}"
+                                                ToolTip.Tip="设置 Mirror酱 CDK"
+                                                Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).EditCdkCommand}"
+                                                CommandParameter="{Binding}" />
+                                        <Button Content="+ 加入队列"
+                                                Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).EnqueueScriptCommand}"
+                                                CommandParameter="{Binding}" />
+                                        <Button Content="查看日志"
+                                                Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).ViewLogsCommand}"
+                                                CommandParameter="{Binding}" />
+                                        <Button Content="打开目录"
+                                                Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).OpenInstallFolderCommand}"
+                                                CommandParameter="{Binding}" />
+                                        <Button Content="卸载"
+                                                ToolTip.Tip="删除已安装的文件并从列表中移除"
+                                                Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).UninstallProjectCommand}"
+                                                CommandParameter="{Binding}"
+                                                IsEnabled="{Binding CanRemove}" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </DockPanel>
+
+        <!-- 添加项目 / 设置 CDK 弹层 -->
+        <Border IsVisible="{Binding IsAddProjectOpen}" Background="#66000000" Margin="-24,-20">
+            <Border Classes="card"
+                    Width="560"
+                    MaxHeight="520"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+                <Panel>
+                    <!-- 第一步：选择项目 -->
+                    <DockPanel IsVisible="{Binding IsProjectPickerVisible}">
+                        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="添加项目" Classes="section-title" />
+                                <TextBlock Text="选择要添加到列表的项目" Classes="muted" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="关闭" VerticalAlignment="Top"
+                                    Command="{Binding CloseAddProjectCommand}" />
+                        </Grid>
+
+                        <TextBlock DockPanel.Dock="Top"
+                                   IsVisible="{Binding HasNoAvailableProjects}"
+                                   Text="所有可用项目都已添加。"
+                                   Classes="muted"
+                                   Margin="0,12" />
+
+                        <ScrollViewer>
+                            <ItemsControl ItemsSource="{Binding AvailableProjects}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:CatalogProjectViewModel">
+                                        <Border Classes="card" Margin="0,0,0,8">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                                <StackPanel Spacing="3">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap" />
+                                                    <TextBlock Text="{Binding SourceSummary}" Classes="muted" />
+                                                </StackPanel>
+                                                <Button Grid.Column="1"
+                                                        Content="选择"
+                                                        Classes="accent"
+                                                        VerticalAlignment="Center"
+                                                        Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).AddProjectCommand}"
+                                                        CommandParameter="{Binding}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- 第二步：选择来源 -->
+                    <DockPanel IsVisible="{Binding IsSourcePickerVisible}">
+                        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="选择来源" Classes="section-title" />
+                                <TextBlock Classes="muted" TextWrapping="Wrap">
+                                    <Run Text="{Binding SelectedProject.Name, FallbackValue=''}" />
+                                    <Run Text="从哪里获取？选择下载来源后会立即开始下载安装。" />
+                                </TextBlock>
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="返回" VerticalAlignment="Top"
+                                    Command="{Binding BackToProjectPickerCommand}" />
+                        </Grid>
+
+                        <Border DockPanel.Dock="Bottom"
+                                IsVisible="{Binding SourceError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                Background="#33DC2626" CornerRadius="6" Padding="10,6" Margin="0,8,0,0">
+                            <TextBlock Text="{Binding SourceError}" FontSize="12" TextWrapping="Wrap" />
+                        </Border>
+
+                        <ScrollViewer>
+                            <ItemsControl ItemsSource="{Binding SourceOptions}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SourceOptionViewModel">
+                                        <Border Classes="card" Margin="0,0,0,8">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                                <StackPanel Spacing="3">
+                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                                <Button Grid.Column="1"
+                                                        Content="{Binding ActionText}"
+                                                        Classes="accent"
+                                                        VerticalAlignment="Center"
+                                                        Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).ChooseSourceCommand}"
+                                                        CommandParameter="{Binding}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- 第三步（Mirror酱 且尚未保存 CDK）：填写 Mirror酱 CDK -->
+                    <StackPanel IsVisible="{Binding IsCdkPromptOpen}" Spacing="12">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="填写 Mirror酱 CDK" Classes="section-title" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap">
+                                <Run Text="{Binding CdkPromptProjectName}" />
+                                <Run Text="通过 Mirror酱 下载与更新，需要有效的 CDK。同一个 CDK 适用于所有 Mirror酱 项目，仅保存在本机。" />
+                            </TextBlock>
+                        </StackPanel>
+
+                        <TextBox Text="{Binding CdkInput}"
+                                 PlaceholderText="请输入 CDK"
+                                 PasswordChar="●"
+                                 RevealPassword="{Binding #ShowCdk.IsChecked}" />
+                        <CheckBox x:Name="ShowCdk" Content="显示 CDK" />
+
+                        <Grid ColumnDefinitions="*,Auto">
+                            <Button Content="还没有 CDK？前往 Mirror酱 获取"
+                                    Classes="subtle"
+                                    Padding="0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                    Command="{Binding OpenMirrorChyanSiteCommand}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                <Button Content="取消" Command="{Binding CancelCdkCommand}" />
+                                <Button Content="保存" Classes="accent" Command="{Binding ConfirmCdkCommand}" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Panel>
+            </Border>
+        </Border>
+    </Grid>
 </UserControl>

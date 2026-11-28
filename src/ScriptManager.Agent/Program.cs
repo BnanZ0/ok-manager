@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
@@ -224,6 +224,11 @@ internal static class Program
             try
             {
                 await process.WaitForExitAsync(managed.Cts.Token).ConfigureAwait(false);
+
+                if (managed.Job is { ActiveProcessCount: > 0 } job)
+                {
+                    await job.WaitForAllProcessesExitAsync(managed.Cts.Token).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException)
             {

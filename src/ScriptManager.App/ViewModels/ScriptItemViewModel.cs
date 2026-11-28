@@ -43,10 +43,21 @@ public partial class ScriptItemViewModel : ViewModelBase
     public string Name => Manifest.Name;
     public string Description => Manifest.Description;
     public string Category => Manifest.Category;
-    public string SourceSummary => Manifest.Source.Type == DownloadSourceType.GitHubRelease
-        ? $"GitHub 仓库: {Manifest.Source.Repo}"
-        : $"直链下载: {Manifest.Source.DirectUrl}";
+    public string SourceSummary => IsLocal
+        ? $"本地: {InstallDirectory}"
+        : DescribeSource(Manifest.Source);
+
+    public static string DescribeSource(DownloadSource source) => source.Type switch
+    {
+        DownloadSourceType.MirrorChyan => $"Mirror酱: {source.ResourceId}",
+        DownloadSourceType.Local => "本地已有安装",
+        DownloadSourceType.GitHubRelease => $"GitHub 仓库: {source.Repo}",
+        _ => $"直链下载: {source.DirectUrl}"
+    };
     public bool RequiresAdmin => Manifest.RequiresAdmin;
+    public bool UsesMirrorChyan => Manifest.Source.Type == DownloadSourceType.MirrorChyan;
+    public bool IsLocal => Manifest.Source.Type == DownloadSourceType.Local;
+    public bool CanDownload => !IsLocal;
     public bool SupportsChildSession => Manifest.SupportsChildSession;
     public string InstallDirectory => _paths.ResolveInstallDirectory(Manifest);
     public string ExecutablePath => _paths.ResolveExecutablePath(Manifest);
@@ -83,6 +94,7 @@ public partial class ScriptItemViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(IsRunning))]
     [NotifyPropertyChangedFor(nameof(CanStart))]
     [NotifyPropertyChangedFor(nameof(CanStop))]
+    [NotifyPropertyChangedFor(nameof(CanRemove))]
     [NotifyPropertyChangedFor(nameof(StatusBadgeText))]
     private ScriptRunState _runState = ScriptRunState.Idle;
 
@@ -92,10 +104,12 @@ public partial class ScriptItemViewModel : ViewModelBase
     [ObservableProperty]
     private string _statusMessage = "就绪";
 
-    public bool IsBusy => RunState is ScriptRunState.CheckingUpdate or ScriptRunState.Installing or ScriptRunState.Stopping;
+    public bool IsBusy => RunState is ScriptRunState.CheckingUpdate or ScriptRunState.Installing
+        or ScriptRunState.Stopping or ScriptRunState.Uninstalling;
     public bool IsRunning => RunState == ScriptRunState.Running;
     public bool CanStart => IsInstalled && RunState is ScriptRunState.Idle or ScriptRunState.Error;
     public bool CanStop => RunState == ScriptRunState.Running;
+    public bool CanRemove => !IsBusy && !IsRunning;
 
     public bool HasUpdate =>
         LatestRelease is not null &&
@@ -122,6 +136,7 @@ public partial class ScriptItemViewModel : ViewModelBase
         ScriptRunState.Installing => "安装中...",
         ScriptRunState.CheckingUpdate => "检查中...",
         ScriptRunState.Stopping => "正在停止...",
+        ScriptRunState.Uninstalling => "卸载中...",
         ScriptRunState.Error => "出错",
         _ => IsInstalled ? "已安装" : "未安装"
     };

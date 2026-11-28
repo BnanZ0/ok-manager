@@ -1,0 +1,18 @@
+using ScriptManager.Core.Models;
+
+namespace ScriptManager.App.ViewModels;
+
+/// <summary>A project from the catalog (scripts/*.json) shown in the "add project" picker.</summary>
+public sealed class CatalogProjectViewModel
+{
+    public CatalogProjectViewModel(ScriptManifest manifest)
+    {
+        Manifest = manifest;
+    }
+
+    public ScriptManifest Manifest { get; }
+    public string Name => Manifest.Name;
+    public string Description => Manifest.Description;
+    public string SourceSummary => "可选来源: " + string.Join(" / ",
+        Manifest.GetDownloadSources().Select(s => SourceOptionViewModel.ShortName(s.Type)).Append("本地"));
+}

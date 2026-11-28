@@ -8,6 +8,25 @@ public interface IProcessJob : IDisposable
     void AssignProcess(Process process);
     void AssignProcessHandle(IntPtr processHandle);
     void Terminate(uint exitCode = 1);
+
+    /// <summary>Number of processes still alive in the job (children included).</summary>
+    int ActiveProcessCount { get; }
+}
+
+public static class ProcessJobExtensions
+{
+    /// <summary>
+    /// Waits until every process in the job has exited. Launchers such as <c>ok-ww.cmd</c>
+    /// start the real program and exit immediately, so the root process exiting does not
+    /// mean the script has finished.
+    /// </summary>
+    public static async Task WaitForAllProcessesExitAsync(this IProcessJob job, CancellationToken cancellationToken)
+    {
+        while (job.ActiveProcessCount > 0)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
+        }
+    }
 }
 
 public interface IProcessJobFactory

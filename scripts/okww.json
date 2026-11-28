@@ -1,0 +1,32 @@
+{
+  "id": "okww",
+  "name": "OK-WW（鸣潮自动化）",
+  "description": "鸣潮后台自动化工具，支持在隔离的 Windows 子会话中后台运行。",
+  "category": "游戏自动化",
+  "homepageUrl": "https://github.com/ok-oldking/ok-wuthering-waves",
+  "sources": [
+    {
+      "type": "MirrorChyan",
+      "resourceId": "okww",
+      "channel": "stable",
+      "packageExtension": ".7z",
+      "installerType": "Archive",
+      "stripTopLevelDirectory": true
+    },
+    {
+      "type": "GitHubRelease",
+      "repo": "ok-oldking/ok-wuthering-waves",
+      "assetPattern": "ok-ww-win32-China-*.7z",
+      "includePrereleases": false,
+      "installerType": "Archive",
+      "stripTopLevelDirectory": true
+    }
+  ],
+  "installDirectory": "installed/okww",
+  "executable": "ok-ww.cmd",
+  "arguments": "",
+  "workingDirectory": "",
+  "requiresAdmin": true,
+  "supportsChildSession": true,
+  "defaultSessionMode": "ChildSession"
+}

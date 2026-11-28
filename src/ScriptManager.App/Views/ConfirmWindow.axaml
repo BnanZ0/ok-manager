@@ -1,0 +1,21 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ScriptManager.App.Views.ConfirmWindow"
+        Width="460"
+        SizeToContent="Height"
+        CanResize="False"
+        CanMinimize="False"
+        CanMaximize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Icon="/Assets/avalonia-logo.ico">
+
+    <StackPanel Margin="24,20" Spacing="16">
+        <TextBlock x:Name="HeaderText" Classes="section-title" />
+        <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button x:Name="CancelButton" Content="取消" IsCancel="True" />
+            <Button x:Name="ConfirmButton" Classes="accent" />
+        </StackPanel>
+    </StackPanel>
+</Window>

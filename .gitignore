@@ -21,6 +21,9 @@ logs/
 state.json
 state.json.tmp
 
+# Local secrets (MirrorChyan CDK etc.)
+*.local.json
+
 # Visual Studio / Rider / VS Code
 .vs/
 .idea/

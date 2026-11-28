@@ -24,8 +24,60 @@ public partial class ScriptsViewModel : ViewModelBase
         ReloadManifests();
     }
 
+    private readonly Dictionary<string, ScriptManifest> _catalog = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Projects the user has added.</summary>
     public ObservableCollection<ScriptItemViewModel> Scripts { get; } = new();
+
+    /// <summary>Catalog projects (from scripts/*.json) that can still be added.</summary>
+    public ObservableCollection<CatalogProjectViewModel> AvailableProjects { get; } = new();
+
     public ObservableCollection<string> LoadWarnings { get; } = new();
+
+    public bool HasProjects => Scripts.Count > 0;
+    public bool HasNoProjects => Scripts.Count == 0;
+    public bool HasAvailableProjects => AvailableProjects.Count > 0;
+    public bool HasNoAvailableProjects => AvailableProjects.Count == 0;
+
+    [ObservableProperty]
+    private bool _isAddProjectOpen;
+
+    // CDK prompt: shown when adding a MirrorChyan project, or from a card's "设置 CDK" button.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsProjectPickerVisible))]
+    [NotifyPropertyChangedFor(nameof(IsSourcePickerVisible))]
+    private bool _isCdkPromptOpen;
+
+    [ObservableProperty]
+    private string _cdkPromptProjectName = string.Empty;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmCdkCommand))]
+    private string _cdkInput = string.Empty;
+
+    private ScriptManifest? _cdkPromptManifest;
+    private bool _cdkPromptAddsProject;
+
+    // Step 2 of adding: choose where the project comes from.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsProjectPickerVisible))]
+    [NotifyPropertyChangedFor(nameof(IsSourcePickerVisible))]
+    private CatalogProjectViewModel? _selectedProject;
+
+    [ObservableProperty]
+    private string _sourceError = string.Empty;
+
+    public ObservableCollection<SourceOptionViewModel> SourceOptions { get; } = new();
+
+    private SourceOptionViewModel? _pendingSource;
+
+    public bool IsProjectPickerVisible => !IsCdkPromptOpen && SelectedProject is null;
+    public bool IsSourcePickerVisible => !IsCdkPromptOpen && SelectedProject is not null;
+
+    /// <summary>Set by the view: shows a folder picker and returns the chosen local path.</summary>
+    public Func<string, Task<string?>>? PickFolderHandler { get; set; }
+
+    public event Action<ScriptItemViewModel>? ProjectAdded;
 
     [ObservableProperty]
     private bool _isBusyAll;
@@ -34,7 +86,7 @@ public partial class ScriptsViewModel : ViewModelBase
     private string _bannerMessage = string.Empty;
 
     public Func<ScriptItemViewModel, Task>? CheckUpdateHandler { get; set; }
-    public Func<ScriptItemViewModel, Task>? InstallOrUpdateHandler { get; set; }
+    public Func<ScriptItemViewModel, Task<InstallResult>>? InstallOrUpdateHandler { get; set; }
     public Func<ScriptItemViewModel, Task>? StartScriptHandler { get; set; }
     public Func<ScriptItemViewModel, Task>? StopScriptHandler { get; set; }
     public Action<ScriptItemViewModel>? EnqueueScriptHandler { get; set; }
@@ -45,6 +97,7 @@ public partial class ScriptsViewModel : ViewModelBase
     {
         Scripts.Clear();
         LoadWarnings.Clear();
+        _catalog.Clear();
 
         var result = _manifestService.LoadAll();
         foreach (var err in result.Errors)
@@ -54,21 +107,331 @@ public partial class ScriptsViewModel : ViewModelBase
 
         foreach (var manifest in result.Manifests)
         {
-            _appState.Scripts.TryGetValue(manifest.Id, out var savedState);
-            var item = new ScriptItemViewModel(manifest, savedState, _paths);
-            item.PropertyChanged += async (_, e) =>
-            {
-                if (e.PropertyName == nameof(ScriptItemViewModel.SelectedSessionModeOption))
-                {
-                    await SaveScriptStateAsync(item);
-                }
-            };
-            Scripts.Add(item);
+            _catalog[manifest.Id] = manifest;
         }
 
-        BannerMessage = result.Errors.Count > 0
-            ? $"已加载 {Scripts.Count} 个脚本配置，发现 {result.Errors.Count} 条警告。"
-            : $"已从 {_paths.ScriptsDirectory} 加载 {Scripts.Count} 个脚本配置";
+        // Only projects the user added are shown, in the order they were added.
+        foreach (var id in _appState.AddedProjectIds)
+        {
+            if (_catalog.TryGetValue(id, out var manifest))
+            {
+                Scripts.Add(CreateItem(manifest));
+            }
+        }
+
+        RefreshAvailableProjects();
+        UpdateBanner(result.Errors.Count);
+    }
+
+    private ScriptItemViewModel CreateItem(ScriptManifest catalogManifest)
+    {
+        _appState.Scripts.TryGetValue(catalogManifest.Id, out var savedState);
+        var manifest = ManifestService.CreateEffectiveManifest(
+            catalogManifest, savedState?.SourceType, savedState?.LocalDirectory);
+        return AttachItem(new ScriptItemViewModel(manifest, savedState, _paths));
+    }
+
+    private ScriptItemViewModel AttachItem(ScriptItemViewModel item)
+    {
+        item.PropertyChanged += async (_, e) =>
+        {
+            if (e.PropertyName == nameof(ScriptItemViewModel.SelectedSessionModeOption))
+            {
+                await SaveScriptStateAsync(item);
+            }
+        };
+        return item;
+    }
+
+    private void RefreshAvailableProjects()
+    {
+        AvailableProjects.Clear();
+        foreach (var manifest in _catalog.Values)
+        {
+            if (!Scripts.Any(s => string.Equals(s.Id, manifest.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                AvailableProjects.Add(new CatalogProjectViewModel(manifest));
+            }
+        }
+
+        OnPropertyChanged(nameof(HasProjects));
+        OnPropertyChanged(nameof(HasNoProjects));
+        OnPropertyChanged(nameof(HasAvailableProjects));
+        OnPropertyChanged(nameof(HasNoAvailableProjects));
+    }
+
+    private void UpdateBanner(int warningCount = 0)
+    {
+        BannerMessage = Scripts.Count == 0
+            ? "还没有添加任何项目"
+            : warningCount > 0
+                ? $"已添加 {Scripts.Count} 个项目，配置加载时发现 {warningCount} 条警告。"
+                : $"已添加 {Scripts.Count} 个项目";
+    }
+
+    [RelayCommand]
+    private void OpenAddProject()
+    {
+        RefreshAvailableProjects();
+        ResetAddDialog();
+        IsAddProjectOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseAddProject()
+    {
+        IsAddProjectOpen = false;
+        ResetAddDialog();
+    }
+
+    private void ResetAddDialog()
+    {
+        IsCdkPromptOpen = false;
+        SelectedProject = null;
+        SourceOptions.Clear();
+        SourceError = string.Empty;
+        _pendingSource = null;
+        _cdkPromptManifest = null;
+        _cdkPromptAddsProject = false;
+        CdkInput = string.Empty;
+    }
+
+    /// <summary>Step 1 → 2: the user picked a project; offer its download sources plus "local".</summary>
+    [RelayCommand]
+    private void AddProject(CatalogProjectViewModel? project)
+    {
+        if (project is null) return;
+
+        SourceOptions.Clear();
+        foreach (var source in project.Manifest.GetDownloadSources())
+        {
+            SourceOptions.Add(new SourceOptionViewModel(source.Type, source));
+        }
+        SourceOptions.Add(new SourceOptionViewModel(DownloadSourceType.Local, null));
+
+        SourceError = string.Empty;
+        SelectedProject = project;
+    }
+
+    [RelayCommand]
+    private void BackToProjectPicker()
+    {
+        SelectedProject = null;
+        SourceOptions.Clear();
+        SourceError = string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task ChooseSourceAsync(SourceOptionViewModel? option)
+    {
+        var project = SelectedProject;
+        if (option is null || project is null) return;
+        SourceError = string.Empty;
+
+        if (option.Type == DownloadSourceType.Local)
+        {
+            if (PickFolderHandler is null) return;
+            var folder = await PickFolderHandler($"选择 {project.Name} 的安装文件夹");
+            if (string.IsNullOrWhiteSpace(folder)) return;
+
+            var installDir = ManifestService.FindLocalInstallDirectory(project.Manifest, folder);
+            if (installDir is null)
+            {
+                SourceError = $"在「{folder}」中未找到 {project.Manifest.Executable}，请选择 {project.Name} 的安装文件夹。";
+                return;
+            }
+
+            await AddProjectWithSourceAsync(project.Manifest, option, installDir);
+            return;
+        }
+
+        if (option.Type == DownloadSourceType.MirrorChyan && string.IsNullOrWhiteSpace(_appState.MirrorChyanCdk))
+        {
+            // No MirrorChyan CDK saved yet: ask for it, then add and download.
+            _pendingSource = option;
+            ShowCdkPrompt(project.Manifest, addsProject: true);
+            return;
+        }
+
+        await AddProjectWithSourceAsync(project.Manifest, option, localDirectory: null);
+    }
+
+    [RelayCommand]
+    private void EditCdk(ScriptItemViewModel? item)
+    {
+        if (item is null) return;
+        ResetAddDialog();
+        ShowCdkPrompt(item.Manifest, addsProject: false);
+        IsAddProjectOpen = true;
+    }
+
+    private void ShowCdkPrompt(ScriptManifest manifest, bool addsProject)
+    {
+        _cdkPromptManifest = manifest;
+        _cdkPromptAddsProject = addsProject;
+        CdkPromptProjectName = manifest.Name;
+        CdkInput = _appState.MirrorChyanCdk ?? string.Empty;
+        IsCdkPromptOpen = true;
+    }
+
+    private bool CanConfirmCdk() => !string.IsNullOrWhiteSpace(CdkInput);
+
+    [RelayCommand(CanExecute = nameof(CanConfirmCdk))]
+    private async Task ConfirmCdkAsync()
+    {
+        var manifest = _cdkPromptManifest;
+        if (manifest is null) return;
+
+        _appState.MirrorChyanCdk = CdkInput.Trim();
+        await _stateStore.SaveAsync(_appState);
+
+        if (_cdkPromptAddsProject && _pendingSource is not null)
+        {
+            await AddProjectWithSourceAsync(manifest, _pendingSource, localDirectory: null);
+            return;
+        }
+
+        foreach (var item in Scripts.Where(s => s.UsesMirrorChyan))
+        {
+            item.StatusMessage = "Mirror酱 CDK 已保存。";
+        }
+        CloseAddProject();
+    }
+
+    [RelayCommand]
+    private void CancelCdk()
+    {
+        if (_cdkPromptAddsProject)
+        {
+            // Back to the source picker.
+            IsCdkPromptOpen = false;
+            _pendingSource = null;
+            _cdkPromptManifest = null;
+            CdkInput = string.Empty;
+        }
+        else
+        {
+            CloseAddProject();
+        }
+    }
+
+    [RelayCommand]
+    private void OpenMirrorChyanSite()
+    {
+        Process.Start(new ProcessStartInfo("https://mirrorchyan.com") { UseShellExecute = true });
+    }
+
+    private InstalledScriptState GetOrCreateState(string id)
+    {
+        if (!_appState.Scripts.TryGetValue(id, out var state))
+        {
+            state = new InstalledScriptState { ScriptId = id };
+            _appState.Scripts[id] = state;
+        }
+        return state;
+    }
+
+    private async Task AddProjectWithSourceAsync(ScriptManifest catalogManifest, SourceOptionViewModel option, string? localDirectory)
+    {
+        var id = catalogManifest.Id;
+        _appState.Scripts.TryGetValue(id, out var savedState);
+        var manifest = ManifestService.CreateEffectiveManifest(catalogManifest, option.Type, localDirectory);
+        var item = AttachItem(new ScriptItemViewModel(manifest, savedState, _paths));
+
+        // Download sources: download and install right away in the modal install window.
+        // The project is only added once that succeeds; on cancel or failure the user is
+        // taken back to the source picker.
+        if (!item.IsLocal && InstallOrUpdateHandler is not null)
+        {
+            IsCdkPromptOpen = false;
+            _pendingSource = null;
+
+            var result = await InstallOrUpdateHandler(item);
+            if (!result.Succeeded)
+            {
+                SourceError = result.Cancelled ? "已取消下载，可重新选择来源。" : $"下载安装失败: {result.Error}";
+                return;
+            }
+        }
+
+        var state = GetOrCreateState(id);
+        state.SourceType = option.Type;
+        state.LocalDirectory = option.Type == DownloadSourceType.Local ? localDirectory : null;
+        if (!_appState.AddedProjectIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+        {
+            _appState.AddedProjectIds.Add(id);
+        }
+        await _stateStore.SaveAsync(_appState);
+
+        var existing = Scripts.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            Scripts.Remove(existing);
+        }
+
+        Scripts.Add(item);
+        ProjectAdded?.Invoke(item);
+
+        CloseAddProject();
+        RefreshAvailableProjects();
+        UpdateBanner();
+    }
+
+    /// <summary>Set by the view: shows a modal confirmation and returns true when confirmed.</summary>
+    public Func<string, string, string, Task<bool>>? ConfirmHandler { get; set; }
+
+    [RelayCommand]
+    private async Task UninstallProjectAsync(ScriptItemViewModel? item)
+    {
+        if (item is null || !item.CanRemove || ConfirmHandler is null) return;
+
+        var installDir = item.InstallDirectory;
+        var hasFiles = Directory.Exists(installDir) && Directory.EnumerateFileSystemEntries(installDir).Any();
+
+        string message;
+        if (hasFiles)
+        {
+            var unsafeReason = UninstallService.GetUnsafeReason(installDir, _paths);
+            if (unsafeReason is not null)
+            {
+                item.StatusMessage = $"无法卸载: {unsafeReason}";
+                return;
+            }
+
+            message = $"将永久删除「{item.Name}」的安装文件夹及其中的所有文件（包括配置），且无法恢复：\n\n{installDir}";
+        }
+        else
+        {
+            message = $"「{item.Name}」没有已安装的文件，将从列表中移除。";
+        }
+
+        if (!await ConfirmHandler($"卸载 {item.Name}", message, "卸载")) return;
+
+        item.RunState = ScriptRunState.Uninstalling;
+        item.StatusMessage = "正在删除安装文件...";
+        try
+        {
+            if (hasFiles)
+            {
+                await UninstallService.DeleteDirectoryAsync(installDir);
+            }
+            await UninstallService.DeleteDirectoryAsync(Path.Combine(_paths.DownloadsDirectory, item.Id));
+        }
+        catch (Exception ex)
+        {
+            item.RefreshInstallStatus();
+            item.RunState = ScriptRunState.Error;
+            item.StatusMessage = $"卸载失败: {ex.Message}（请确认程序已关闭）";
+            return;
+        }
+
+        _appState.AddedProjectIds.RemoveAll(id => string.Equals(id, item.Id, StringComparison.OrdinalIgnoreCase));
+        _appState.Scripts.Remove(item.Id);
+        await _stateStore.SaveAsync(_appState);
+
+        Scripts.Remove(item);
+        RefreshAvailableProjects();
+        UpdateBanner();
     }
 
     [RelayCommand]
@@ -171,14 +534,11 @@ public partial class ScriptsViewModel : ViewModelBase
 
     public async Task SaveScriptStateAsync(ScriptItemViewModel item)
     {
-        _appState.Scripts[item.Id] = new InstalledScriptState
-        {
-            ScriptId = item.Id,
-            InstalledVersion = item.InstalledVersion,
-            InstalledAtUtc = DateTimeOffset.UtcNow,
-            InstalledAssetName = item.LatestRelease?.AssetName,
-            PreferredSessionMode = item.SelectedSessionMode
-        };
+        var state = GetOrCreateState(item.Id);
+        state.InstalledVersion = item.InstalledVersion;
+        state.InstalledAtUtc = DateTimeOffset.UtcNow;
+        state.InstalledAssetName = item.LatestRelease?.AssetName;
+        state.PreferredSessionMode = item.SelectedSessionMode;
 
         await _stateStore.SaveAsync(_appState);
     }
