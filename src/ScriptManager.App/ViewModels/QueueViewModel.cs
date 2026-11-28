@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScriptManager.Core.Models;
+using ScriptManager.Core.Services;
 
 namespace ScriptManager.App.ViewModels;
 
@@ -22,6 +23,8 @@ public partial class QueueItemViewModel : ViewModelBase
     public string ScriptName => Model.ScriptName;
     public ExecutionSessionMode SessionMode => Model.SessionMode;
     public string SessionModeDisplay => ScriptItemViewModel.FormatSessionMode(SessionMode);
+    public string? TaskName => Model.TaskName;
+    public bool HasTaskName => !string.IsNullOrEmpty(Model.TaskName);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SummaryText))]
@@ -69,15 +72,20 @@ public partial class QueueViewModel : ViewModelBase
 
     public void Enqueue(ScriptItemViewModel script)
     {
+        var task = script.HasOneTimeTasks ? script.SelectedOneTimeTask ?? script.OneTimeTasks[0] : null;
         var item = new TaskQueueItem
         {
             ScriptId = script.Id,
             ScriptName = script.Name,
-            SessionMode = script.SelectedSessionMode
+            SessionMode = script.SelectedSessionMode,
+            TaskName = task?.ClassName,
+            // ok-script: run the chosen task in console mode and exit when it is done.
+            ArgumentsOverride = task is null ? null : OkScriptTaskService.AppendTaskArguments(script.Manifest.Arguments, task)
         };
         Items.Add(new QueueItemViewModel(item));
         OnPropertyChanged(nameof(CanStartQueue));
-        QueueStatusText = $"已将「{script.Name}」（{ScriptItemViewModel.FormatSessionMode(script.SelectedSessionMode)}）加入队列。";
+        var taskText = task is null ? string.Empty : $"任务 {task.ClassName}，";
+        QueueStatusText = $"已将「{script.Name}」（{taskText}{ScriptItemViewModel.FormatSessionMode(script.SelectedSessionMode)}）加入队列。";
     }
 
     [RelayCommand]

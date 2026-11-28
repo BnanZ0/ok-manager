@@ -150,6 +150,27 @@ public partial class ScriptItemViewModel : ViewModelBase
     public void RefreshInstallStatus()
     {
         IsInstalled = File.Exists(ExecutablePath);
+        RefreshOneTimeTasks();
+    }
+
+    /// <summary>One-time tasks from the ok-script project's config.py; empty for other projects.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOneTimeTasks))]
+    private IReadOnlyList<OkScriptTask> _oneTimeTasks = Array.Empty<OkScriptTask>();
+
+    /// <summary>Task the queue runs with <c>-t</c>; defaults to the first one.</summary>
+    [ObservableProperty]
+    private OkScriptTask? _selectedOneTimeTask;
+
+    public bool HasOneTimeTasks => OneTimeTasks.Count > 0;
+
+    public void RefreshOneTimeTasks()
+    {
+        var tasks = IsInstalled ? OkScriptTaskService.LoadTasks(InstallDirectory) : Array.Empty<OkScriptTask>();
+        var previous = SelectedOneTimeTask;
+        OneTimeTasks = tasks;
+        SelectedOneTimeTask = tasks.FirstOrDefault(t => previous is not null && t.ClassName == previous.ClassName && t.Module == previous.Module)
+                              ?? tasks.FirstOrDefault();
     }
 
     public static string NormalizeVersion(string? version)

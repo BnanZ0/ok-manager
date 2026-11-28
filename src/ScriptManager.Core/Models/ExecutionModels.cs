@@ -40,6 +40,9 @@ public sealed class TaskQueueItem
     public string ScriptName { get; init; } = string.Empty;
     public ExecutionSessionMode SessionMode { get; set; }
     public string? ArgumentsOverride { get; set; }
+
+    /// <summary>ok-script one-time task to run (class name), shown in the queue. Null for other projects.</summary>
+    public string? TaskName { get; set; }
     public QueueItemStatus Status { get; set; } = QueueItemStatus.Pending;
     public DateTimeOffset? StartedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }

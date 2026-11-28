@@ -130,6 +130,11 @@
                                                 Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).CheckUpdateCommand}"
                                                 CommandParameter="{Binding}"
                                                 IsEnabled="{Binding !IsBusy}" />
+                                        <ComboBox MinWidth="160"
+                                                  IsVisible="{Binding HasOneTimeTasks}"
+                                                  ItemsSource="{Binding OneTimeTasks}"
+                                                  SelectedItem="{Binding SelectedOneTimeTask}"
+                                                  ToolTip.Tip="加入队列时运行的任务（以控制台模式运行，完成后退出）" />
                                         <Button Content="+ 加入队列"
                                                 Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).EnqueueScriptCommand}"
                                                 CommandParameter="{Binding}" />
