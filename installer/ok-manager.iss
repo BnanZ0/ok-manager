@@ -50,8 +50,20 @@ WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
 
+; The Simplified Chinese translation is not part of every Inno Setup install (it was long "unofficial"),
+; so use it from wherever it is and fall back to English only.
+#if FileExists(AddBackslash(CompilerPath) + "Languages\ChineseSimplified.isl")
+  #define ChineseIsl "compiler:Languages\ChineseSimplified.isl"
+#elif FileExists(AddBackslash(CompilerPath) + "Languages\Unofficial\ChineseSimplified.isl")
+  #define ChineseIsl "compiler:Languages\Unofficial\ChineseSimplified.isl"
+#elif FileExists(AddBackslash(SourcePath) + "ChineseSimplified.isl")
+  #define ChineseIsl AddBackslash(SourcePath) + "ChineseSimplified.isl"
+#endif
+
 [Languages]
-Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+#ifdef ChineseIsl
+Name: "chinesesimplified"; MessagesFile: "{#ChineseIsl}"
+#endif
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
