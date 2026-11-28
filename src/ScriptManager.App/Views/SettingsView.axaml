@@ -11,6 +11,55 @@
                 <TextBlock Text="全局设置，适用于所有项目" Classes="muted" />
             </StackPanel>
 
+            <!-- OK-Manager 更新 -->
+            <Border Classes="card">
+                <StackPanel Spacing="12">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="OK-Manager 更新" Classes="section-title" />
+                            <TextBlock Text="{Binding CurrentVersionText}" Classes="muted" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button Content="检查更新" Command="{Binding CheckAppUpdateCommand}" />
+                            <Button Content="更新并重启"
+                                    Classes="accent"
+                                    IsVisible="{Binding HasUpdate}"
+                                    Command="{Binding InstallAppUpdateCommand}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel Spacing="8" IsVisible="{Binding HasUpdate}">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="{Binding UpdateTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Button Grid.Column="1"
+                                    Content="查看发布页"
+                                    Padding="0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                    Command="{Binding OpenReleasePageCommand}" />
+                        </Grid>
+                        <Border BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="12,8">
+                            <ScrollViewer MaxHeight="220">
+                                <SelectableTextBlock Text="{Binding UpdateNotes}" TextWrapping="Wrap" LineHeight="22" />
+                            </ScrollViewer>
+                        </Border>
+                    </StackPanel>
+
+                    <ProgressBar Minimum="0" Maximum="100"
+                                 Value="{Binding UpdateProgress}"
+                                 IsVisible="{Binding IsUpdating}" />
+
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <TextBlock Text="{Binding UpdateStatus}" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <CheckBox Grid.Column="1" Content="启动时自动检查更新" IsChecked="{Binding AutoCheckAppUpdate}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <!-- 界面主题 -->
             <Border Classes="card">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">

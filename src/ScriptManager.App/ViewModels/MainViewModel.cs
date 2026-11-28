@@ -26,6 +26,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly ChildSessionController _childController;
     private readonly ChildSessionScriptRunner _childRunner;
     private readonly ScriptExecutionCoordinator _coordinator;
+    private readonly AppUpdateService _appUpdateService;
 
     private CancellationTokenSource? _queueCts;
     private bool _disposed;
@@ -67,7 +68,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         QueueVm = new QueueViewModel();
         LogsVm = new LogsViewModel(Paths);
         ChildSessionVm = new ChildSessionViewModel(StateStore, AppState);
-        SettingsVm = new SettingsViewModel(StateStore, AppState);
+        _appUpdateService = new AppUpdateService(Paths, _gitHubReleaseService);
+        SettingsVm = new SettingsViewModel(StateStore, AppState, _appUpdateService);
 
         _childController = new ChildSessionController(
             Paths,
@@ -107,6 +109,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         _logHub.LogInfo("system", $"OK-Manager 已启动，已添加 {ScriptsVm.Scripts.Count} 个项目。", "系统");
         _ = RefreshChildEnvironmentAsync();
+        _ = SettingsVm.CheckOnStartupAsync();
     }
 
     private void WireHandlers()
@@ -131,6 +134,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             LogsVm.SelectedScriptFilter = script.Id;
             SelectLogs();
+        };
+
+        SettingsVm.IsWorkInProgress = () =>
+            QueueVm.IsQueueRunning || ScriptsVm.Scripts.Any(s => s.IsBusy || s.IsRunning);
+        SettingsVm.UpdateFound += update =>
+        {
+            StatusBarText = $"发现 OK-Manager 新版本 {update.TagName}，可在「设置」中更新。";
+            _logHub.LogInfo("system", $"发现 OK-Manager 新版本 {update.TagName}。", "系统");
         };
 
         QueueVm.RunQueueHandler = RunQueueAsync;
@@ -544,6 +555,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _mainRunner.Dispose();
         _childController.Dispose();
         _installerService.Dispose();
+        _appUpdateService.Dispose();
         _mirrorChyanService.Dispose();
         _gitHubReleaseService.Dispose();
         _logHub.Dispose();

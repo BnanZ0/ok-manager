@@ -35,6 +35,9 @@ public sealed class AppState
     public int ChildSessionWidth { get; set; } = 1920;
     public int ChildSessionHeight { get; set; } = 1080;
     public bool ChildSessionMatchPrimary { get; set; }
+
+    /// <summary>Check GitHub for a newer OK-Manager when the app starts.</summary>
+    public bool AutoCheckAppUpdate { get; set; } = true;
     public Dictionary<string, InstalledScriptState> Scripts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Ids of the catalog projects the user has added, in display order. Empty on first run.</summary>

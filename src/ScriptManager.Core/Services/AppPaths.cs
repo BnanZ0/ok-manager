@@ -20,7 +20,12 @@ public sealed class AppPaths
         DownloadsDirectory = Path.Combine(BaseDirectory, "downloads");
         LogsDirectory = Path.Combine(BaseDirectory, "logs");
         StateFilePath = Path.Combine(BaseDirectory, "state.json");
-        AgentExecutablePath = Path.Combine(BaseDirectory, "agent", "ScriptManager.Agent.exe");
+        // Release builds publish the agent next to the app so both share one self-contained runtime;
+        // development builds copy it to agent\.
+        var publishedAgent = Path.Combine(BaseDirectory, "ScriptManager.Agent.exe");
+        AgentExecutablePath = File.Exists(publishedAgent)
+            ? publishedAgent
+            : Path.Combine(BaseDirectory, "agent", "ScriptManager.Agent.exe");
     }
 
     public void EnsureDirectoriesExist()

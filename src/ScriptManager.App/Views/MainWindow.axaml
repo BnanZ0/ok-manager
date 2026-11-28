@@ -84,6 +84,13 @@
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <TextBlock Text="&#x2699;" FontSize="14" VerticalAlignment="Center" />
                             <TextBlock Text="设置" VerticalAlignment="Center" />
+                            <Border Classes="badge"
+                                    Padding="6,1"
+                                    VerticalAlignment="Center"
+                                    IsVisible="{Binding SettingsVm.HasUpdate}">
+                                <TextBlock Text="有新版本" FontSize="11"
+                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            </Border>
                         </StackPanel>
                     </Button>
                 </StackPanel>

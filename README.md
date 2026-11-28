@@ -41,3 +41,20 @@ dotnet test ScriptManager.sln
 # 运行应用（将弹出 UAC 提权确认）
 dotnet run --project src/ScriptManager.App/ScriptManager.App.csproj
 ```
+
+## 发布与更新
+
+版本号统一在 `Directory.Build.props` 中维护，发布时由 git 标签覆盖。
+
+1. 在 `CHANGELOG.zh-CN.md` 与 `CHANGELOG.md` 顶部新增 `## vX.Y.Z (YYYY-MM-DD)` 小节（格式与 ok-wuthering-waves 一致）。
+2. 推送标签 `vX.Y.Z`，GitHub Actions（`.github/workflows/build.yml`）会测试、打包并发布 Release：
+   - `OK-Manager-vX.Y.Z-setup.exe`：完整安装包（Inno Setup，`installer/ok-manager.iss`）
+   - `OK-Manager-vX.Y.Z-update.zip`：仅用于应用内更新的更新包
+   - Release 说明由 `.github/scripts/generate_release_notes.py` 从两份更新日志中提取；标签缺少对应小节时发布会失败。
+3. 用户在「设置 → OK-Manager 更新」中检查更新，界面会显示当前版本之后所有版本的更新日志；确认后下载更新包、校验 SHA-256、替换程序文件并自动重启。已安装的项目、`state.json`、日志与下载目录不会被改动。
+
+本地打包（需要 [Inno Setup 6](https://jrsoftware.org/isinfo.php)，或加 `-SkipSetup` 只生成更新包）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build-release.ps1 -Version 1.2.3
+```

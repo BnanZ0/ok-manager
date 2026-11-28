@@ -77,6 +77,13 @@ public sealed class GitHubReleaseService : IDisposable
         };
     }
 
+    /// <summary>Latest published release of <paramref name="repo"/> ("owner/name"), including its notes and asset digests.</summary>
+    public Task<GitHubReleaseDto> FetchLatestReleaseAsync(
+        string repo,
+        bool includePrereleases = false,
+        CancellationToken cancellationToken = default)
+        => FetchReleaseDtoAsync(repo, includePrereleases, cancellationToken);
+
     private async Task<GitHubReleaseDto> FetchReleaseDtoAsync(
         string repo,
         bool includePrereleases,
@@ -201,6 +208,9 @@ public sealed class GitHubReleaseService : IDisposable
         [JsonPropertyName("html_url")]
         public string? HtmlUrl { get; set; }
 
+        [JsonPropertyName("body")]
+        public string? Body { get; set; }
+
         [JsonPropertyName("draft")]
         public bool Draft { get; set; }
 
@@ -224,5 +234,9 @@ public sealed class GitHubReleaseService : IDisposable
 
         [JsonPropertyName("size")]
         public long Size { get; set; }
+
+        /// <summary>"sha256:&lt;hex&gt;" for assets uploaded after GitHub started recording digests.</summary>
+        [JsonPropertyName("digest")]
+        public string? Digest { get; set; }
     }
 }

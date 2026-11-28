@@ -1,0 +1,12 @@
+<Project>
+  <!-- Single source of the app version. Release builds override it from the git tag:
+       dotnet publish -p:Version=1.2.3 (see tools/build-release.ps1). -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Product>OK-Manager</Product>
+    <Company>ok-oldking</Company>
+    <Copyright>Copyright © ok-oldking</Copyright>
+    <!-- The UI is Chinese only: skip the other satellite resource languages of WinForms and other packages. -->
+    <SatelliteResourceLanguages>zh-Hans;zh-Hant</SatelliteResourceLanguages>
+  </PropertyGroup>
+</Project>

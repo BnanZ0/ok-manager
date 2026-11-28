@@ -1,4 +1,5 @@
 ﻿using Avalonia;
+using ScriptManager.App.Services;
 using ScriptManager.Core.Services;
 using ScriptManager.Win32;
 using System;
@@ -31,6 +32,17 @@ sealed class Program
                 return success ? 0 : 1;
             }
         }
+
+        // Started by the in-app updater: wait for the previous instance to exit before taking over.
+        if (args.Length >= 2 &&
+            string.Equals(args[0], AppRestart.WaitPidArgument, StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(args[1], out var previousPid))
+        {
+            AppRestart.WaitForExit(previousPid, TimeSpan.FromSeconds(60));
+            args = args[2..];
+        }
+
+        AppUpdateService.CleanupAfterUpdate(AppContext.BaseDirectory);
 
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
