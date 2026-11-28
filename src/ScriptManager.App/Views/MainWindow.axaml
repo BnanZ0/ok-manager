@@ -27,6 +27,7 @@
                 <StackPanel DockPanel.Dock="Top" Margin="6,0,6,20" Spacing="4">
                     <TextBlock Text="OK-Manager" FontSize="20" FontWeight="Bold" />
                     <TextBlock Text="脚本管理与子会话隔离" Classes="muted" />
+                    <TextBlock Text="{Binding SettingsVm.CurrentVersionText}" Classes="muted" FontSize="11" />
                 </StackPanel>
 
                 <!-- 底部子会话状态 -->
