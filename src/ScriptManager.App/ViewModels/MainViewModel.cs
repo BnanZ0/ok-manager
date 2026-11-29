@@ -59,13 +59,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _releaseService = new ReleaseResolverService(
             _gitHubReleaseService, _mirrorChyanService, _gitCheckoutService, _pyAppifyService, Paths);
         _installerService = new InstallerService(Paths, _logHub);
-        _mainRunner = new MainDesktopScriptRunner(Paths, _logHub, new Win32ProcessJobFactory());
+        _mainRunner = new MainDesktopScriptRunner(Paths, _logHub, new Win32ProcessJobFactory(), new WindowCapturer());
         _pipeHost = new ChildSessionPipeHost(_logHub);
         _childEnvService = new ChildSessionEnvironmentService();
         _rdpHost = new RdpChildSessionHost();
 
-        ScriptsVm = new ScriptsViewModel(Paths, ManifestService, StateStore, AppState);
         QueueVm = new QueueViewModel();
+        ScriptsVm = new ScriptsViewModel(Paths, ManifestService, StateStore, AppState, QueueVm);
         LogsVm = new LogsViewModel(Paths);
         ChildSessionVm = new ChildSessionViewModel(StateStore, AppState);
         _appUpdateService = new AppUpdateService(Paths, _gitHubReleaseService);
@@ -86,7 +86,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             });
 
         _childRunner = new ChildSessionScriptRunner(Paths, _logHub, _pipeHost, _childController);
-        _coordinator = new ScriptExecutionCoordinator(new IScriptSessionRunner[] { _mainRunner, _childRunner }, _logHub);
+        _coordinator = new ScriptExecutionCoordinator(
+            new IScriptSessionRunner[] { _mainRunner, _childRunner }, _logHub, Paths, () => AppState.GetRunMonitorOptions());
 
         foreach (var script in ScriptsVm.Scripts)
         {
@@ -139,12 +140,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             LogsVm.EnsureScriptFilter(script.Id);
             StatusBarText = $"已添加项目「{script.Name}」。";
-        };
-
-        ScriptsVm.EnqueueScriptHandler = script =>
-        {
-            QueueVm.Enqueue(script);
-            StatusBarText = $"已将「{script.Name}」（{ScriptItemViewModel.FormatSessionMode(script.SelectedSessionMode)}）加入队列。";
         };
 
         ScriptsVm.OpenLogsHandler = script =>
@@ -341,6 +336,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         StatusBarText = $"已启动「{item.Name}」（{modeText}）。";
 
         var result = await _coordinator.RunAsync(item.Manifest, item.SelectedSessionMode);
+        await ScriptsVm.RecordReportAsync(item, result.ReportPath);
 
         item.RunState = result.ErrorMessage is not null ? ScriptRunState.Error : ScriptRunState.Idle;
         item.StatusMessage = result.WasCancelled
@@ -362,84 +358,99 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (QueueVm.IsQueueRunning) return;
 
+        // Snapshot: projects whose queue dropdown is set to run, in card order.
+        var queued = ScriptsVm.QueuedScripts;
+        if (queued.Count == 0) return;
+
         QueueVm.IsQueueRunning = true;
         _queueCts = new CancellationTokenSource();
         var ct = _queueCts.Token;
+        var failed = false;
+
+        foreach (var script in ScriptsVm.Scripts) script.QueueStatus = null;
+        foreach (var script in queued) script.QueueStatus = QueueItemStatus.Pending;
 
         try
         {
-            var pending = QueueVm.Items.Where(i => i.Status == QueueItemStatus.Pending).ToList();
-            QueueVm.QueueStatusText = $"正在执行队列，共 {pending.Count} 个任务...";
+            QueueVm.QueueStatusText = $"正在执行队列，共 {queued.Count} 个项目...";
 
-            foreach (var queueItem in pending)
+            foreach (var script in queued)
             {
                 if (ct.IsCancellationRequested)
                 {
-                    queueItem.Status = QueueItemStatus.Cancelled;
-                    queueItem.Model.Status = QueueItemStatus.Cancelled;
+                    script.QueueStatus = QueueItemStatus.Cancelled;
                     continue;
                 }
 
-                var scriptVm = ScriptsVm.Scripts.FirstOrDefault(s =>
-                    string.Equals(s.Id, queueItem.ScriptId, StringComparison.OrdinalIgnoreCase));
-
-                if (scriptVm is null)
+                if (!script.CanStart)
                 {
-                    queueItem.Status = QueueItemStatus.Failed;
-                    queueItem.ErrorMessage = $"找不到脚本「{queueItem.ScriptId}」的配置文件。";
+                    script.QueueStatus = QueueItemStatus.Failed;
+                    script.StatusMessage = script.IsInstalled ? "队列跳过：项目正忙或已在运行。" : "队列跳过：项目尚未安装。";
+                    failed = true;
                     if (QueueVm.StopOnError) break;
                     continue;
                 }
 
-                var modeText = ScriptItemViewModel.FormatSessionMode(queueItem.SessionMode);
-                queueItem.Status = QueueItemStatus.Running;
-                queueItem.Model.Status = QueueItemStatus.Running;
-                queueItem.Model.StartedAt = DateTimeOffset.UtcNow;
-                scriptVm.RunState = ScriptRunState.Running;
-                scriptVm.StatusMessage = $"队列执行中（{modeText}）...";
-                QueueVm.QueueStatusText = $"正在执行「{queueItem.ScriptName}」（{modeText}）...";
+                var task = script.QueueTask;
+                var resize = script.QueueResize;
+                var mode = script.SelectedSessionMode;
+                var modeText = ScriptItemViewModel.FormatSessionMode(mode);
+                var taskText = task is null ? string.Empty
+                    : resize is null ? $"任务 {task.ClassName}，" : $"任务 {task.ClassName}，分辨率 {resize}，";
+                // ok-script: run the chosen task in console mode and exit when it is done.
+                var arguments = task is null ? null : OkScriptTaskService.AppendTaskArguments(script.Manifest.Arguments, task, resize);
+                // Other projects may name a separate unattended command line for the queue (三月七: main).
+                var runManifest = task is null ? ManifestService.CreateQueueRunManifest(script.Manifest) : script.Manifest;
 
-                var result = await _coordinator.RunAsync(
-                    scriptVm.Manifest,
-                    queueItem.SessionMode,
-                    queueItem.Model.ArgumentsOverride,
-                    ct);
+                script.QueueStatus = QueueItemStatus.Running;
+                script.RunState = ScriptRunState.Running;
+                script.StatusMessage = $"队列执行中（{taskText}{modeText}）...";
+                QueueVm.QueueStatusText = $"正在执行「{script.Name}」（{taskText}{modeText}）...";
 
-                queueItem.Model.CompletedAt = DateTimeOffset.UtcNow;
-                queueItem.ExitCode = result.ExitCode;
-                queueItem.ErrorMessage = result.ErrorMessage;
+                var result = await _coordinator.RunAsync(runManifest, mode, arguments, ct);
+                await ScriptsVm.RecordReportAsync(script, result.ReportPath);
 
                 if (result.WasCancelled)
                 {
-                    queueItem.Status = QueueItemStatus.Cancelled;
-                    scriptVm.RunState = ScriptRunState.Idle;
-                    scriptVm.StatusMessage = "已停止。";
-                    break;
+                    script.QueueStatus = QueueItemStatus.Cancelled;
+                    script.RunState = ScriptRunState.Idle;
+                    script.StatusMessage = "已停止。";
+                    continue;
                 }
 
                 if (result.ExitCode == 0 && result.ErrorMessage is null)
                 {
-                    queueItem.Status = QueueItemStatus.Succeeded;
-                    scriptVm.RunState = ScriptRunState.Idle;
-                    scriptVm.StatusMessage = "已完成（退出码 0）。";
+                    script.QueueStatus = QueueItemStatus.Succeeded;
+                    script.RunState = ScriptRunState.Idle;
+                    script.StatusMessage = "已完成（退出码 0）。";
                 }
                 else
                 {
-                    queueItem.Status = QueueItemStatus.Failed;
-                    scriptVm.RunState = ScriptRunState.Error;
-                    scriptVm.StatusMessage = result.ErrorMessage ?? $"执行失败（退出码 {result.ExitCode}）。";
+                    failed = true;
+                    script.QueueStatus = QueueItemStatus.Failed;
+                    script.RunState = ScriptRunState.Error;
+                    script.StatusMessage = result.ErrorMessage ?? $"执行失败（退出码 {result.ExitCode}）。";
                     if (QueueVm.StopOnError)
                     {
-                        QueueVm.QueueStatusText = $"任务「{queueItem.ScriptName}」出错，队列已终止。";
+                        QueueVm.QueueStatusText = $"「{script.Name}」出错，队列已终止。";
                         break;
                     }
                 }
             }
 
-            if (!ct.IsCancellationRequested && QueueVm.Items.All(i => i.Status != QueueItemStatus.Failed))
+            // Projects not reached after a stop or an error.
+            foreach (var script in queued.Where(s => s.QueueStatus == QueueItemStatus.Pending))
             {
-                QueueVm.QueueStatusText = "队列已全部执行完成。";
+                script.QueueStatus = QueueItemStatus.Cancelled;
             }
+
+            if (ct.IsCancellationRequested)
+                QueueVm.QueueStatusText = "队列已停止。";
+            else if (!failed)
+                QueueVm.QueueStatusText = "队列已全部执行完成。";
+            else if (!QueueVm.StopOnError)
+                QueueVm.QueueStatusText = "队列执行完成，部分项目失败。";
+            StatusBarText = QueueVm.QueueStatusText;
         }
         finally
         {
@@ -454,7 +465,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         QueueVm.QueueStatusText = "正在停止当前队列任务...";
         _queueCts?.Cancel();
         await _coordinator.StopAllAsync();
-        QueueVm.QueueStatusText = "队列已停止。";
     }
 
     private async Task RefreshChildEnvironmentAsync()
@@ -505,7 +515,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsScriptsSelected))]
-    [NotifyPropertyChangedFor(nameof(IsQueueSelected))]
     [NotifyPropertyChangedFor(nameof(IsLogsSelected))]
     [NotifyPropertyChangedFor(nameof(IsChildSessionSelected))]
     [NotifyPropertyChangedFor(nameof(IsSettingsSelected))]
@@ -517,7 +526,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public string WindowTitle { get; } = $"OK-Manager v{AppUpdateService.CurrentVersion} — 自动化脚本管理器";
 
     public bool IsScriptsSelected => ActiveNavKey == "Scripts";
-    public bool IsQueueSelected => ActiveNavKey == "Queue";
     public bool IsLogsSelected => ActiveNavKey == "Logs";
     public bool IsChildSessionSelected => ActiveNavKey == "ChildSession";
     public bool IsSettingsSelected => ActiveNavKey == "Settings";
@@ -527,13 +535,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         ActiveNavKey = "Scripts";
         CurrentPage = ScriptsVm;
-    }
-
-    [RelayCommand]
-    private void SelectQueue()
-    {
-        ActiveNavKey = "Queue";
-        CurrentPage = QueueVm;
     }
 
     [RelayCommand]

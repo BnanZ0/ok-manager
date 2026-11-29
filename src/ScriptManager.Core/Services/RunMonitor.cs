@@ -1,0 +1,434 @@
+using System.Text.RegularExpressions;
+using ScriptManager.Core.Models;
+
+namespace ScriptManager.Core.Services;
+
+public enum RunIssueKind
+{
+    /// <summary>The screen did not change for a long time.</summary>
+    StillScreen,
+
+    /// <summary>The program printed nothing for a long time (only for programs that print output).</summary>
+    SilentLog,
+
+    /// <summary>An error was logged.</summary>
+    Error,
+
+    /// <summary>The run ended with a non-zero exit code or failed to start.</summary>
+    Failed
+}
+
+public sealed class RunIssue
+{
+    public RunIssueKind Kind { get; init; }
+    public DateTimeOffset Start { get; init; }
+    public DateTimeOffset End { get; set; }
+    public string Message { get; set; } = string.Empty;
+
+    /// <summary>Errors logged within a few seconds are merged; this counts them.</summary>
+    public int Count { get; set; } = 1;
+    public bool IsOpen { get; set; }
+}
+
+/// <summary>
+/// Watches one run: collects its log lines and screenshots, flags a stuck screen, a silent program and
+/// logged errors while it runs (each also written to the log), and writes report.html when it ends.
+/// </summary>
+public sealed partial class RunMonitor : IDisposable
+{
+    public const string LogSource = "运行监控";
+
+    /// <summary>Frames whose picture changed less than this share count as "no change".</summary>
+    public const double StillThreshold = 0.01;
+
+    private static readonly TimeSpan ErrorMergeWindow = TimeSpan.FromSeconds(5);
+    private const int MaxIssues = 200;
+    private const int MaxLogLines = 20000;
+
+    private readonly object _gate = new();
+    private readonly LogHubService _logs;
+    private readonly RunMonitorOptions _options;
+    private readonly List<RunFrame> _frames = new();
+    private readonly List<LogEntry> _logLines = new();
+    private readonly List<RunIssue> _issues = new();
+    private readonly Timer _timer;
+    private DateTimeOffset? _lastOutputAt;
+    private bool _finished;
+
+    public RunMonitor(
+        ScriptManifest manifest,
+        ExecutionSessionMode mode,
+        string command,
+        string reportDirectory,
+        RunMonitorOptions options,
+        LogHubService logs)
+    {
+        Manifest = manifest;
+        Mode = mode;
+        Command = command;
+        ReportDirectory = reportDirectory;
+        _options = options;
+        _logs = logs;
+        StartedAt = DateTimeOffset.Now;
+
+        Capture = new RunCapture
+        {
+            FramesDirectory = Path.Combine(reportDirectory, "frames"),
+            Interval = options.Interval,
+            GameWindow = manifest.GameWindow,
+            OnFrame = AddFrame
+        };
+
+        _logs.EntryLogged += OnEntryLogged;
+        var tick = TimeSpan.FromSeconds(Math.Clamp(options.Interval.TotalSeconds, 5, 60));
+        _timer = new Timer(_ => CheckSilence(DateTimeOffset.Now), null, tick, tick);
+    }
+
+    public ScriptManifest Manifest { get; }
+    public ExecutionSessionMode Mode { get; }
+    public string Command { get; }
+    public string ReportDirectory { get; }
+    public DateTimeOffset StartedAt { get; }
+    public RunCapture Capture { get; }
+
+    public IReadOnlyList<RunIssue> Issues
+    {
+        get { lock (_gate) return _issues.ToList(); }
+    }
+
+    public IReadOnlyList<RunFrame> Frames
+    {
+        get { lock (_gate) return _frames.ToList(); }
+    }
+
+    // ---- input ----
+
+    private void OnEntryLogged(LogEntry entry)
+    {
+        if (!string.Equals(entry.ScriptId, Manifest.Id, StringComparison.OrdinalIgnoreCase)) return;
+        if (entry.Source == LogSource) return;
+        AddLog(entry);
+    }
+
+    public void AddLog(LogEntry entry)
+    {
+        var captureNow = false;
+        lock (_gate)
+        {
+            if (_finished) return;
+            if (_logLines.Count < MaxLogLines) _logLines.Add(entry);
+
+            var time = entry.Timestamp.ToLocalTime();
+            if (entry.Level is LogLevelKind.StdOut or LogLevelKind.StdErr)
+            {
+                _lastOutputAt = time;
+                CloseOpen(RunIssueKind.SilentLog, time);
+            }
+
+            if (IsErrorLine(entry))
+            {
+                var last = _issues.LastOrDefault(i => i.Kind == RunIssueKind.Error);
+                if (last is not null && time - last.End <= ErrorMergeWindow)
+                {
+                    last.End = time;
+                    last.Count++;
+                }
+                else if (_issues.Count < MaxIssues)
+                {
+                    _issues.Add(new RunIssue { Kind = RunIssueKind.Error, Start = time, End = time, Message = entry.Message });
+                    captureNow = true;
+                }
+            }
+        }
+
+        if (captureNow) Capture.CaptureNow?.Invoke();
+    }
+
+    /// <summary>
+    /// Error lines: the runner's own errors, and program output with an ERROR/CRITICAL/FATAL level,
+    /// a Python traceback or an "...Error:" / "...Exception:" message.
+    /// </summary>
+    public static bool IsErrorLine(LogEntry entry) => entry.Level switch
+    {
+        LogLevelKind.Error => true,
+        LogLevelKind.StdOut or LogLevelKind.StdErr => ErrorPattern().IsMatch(entry.Message),
+        _ => false
+    };
+
+    [GeneratedRegex(@"\b(ERROR|CRITICAL|FATAL)\b|Traceback \(most recent call last\)|\b\w+(Error|Exception):")]
+    private static partial Regex ErrorPattern();
+
+    public void AddFrame(RunFrame frame)
+    {
+        string? warning = null;
+        lock (_gate)
+        {
+            if (_finished) return;
+            _frames.Add(frame);
+
+            // Judge "stuck" on the game when it is captured, else on the project's own window.
+            var kind = _frames.Any(f => f.Kind == RunFrameKinds.Game) ? RunFrameKinds.Game : RunFrameKinds.App;
+            if (frame.Kind != kind) return;
+
+            if (frame.Change >= StillThreshold || frame.Change < 0)
+            {
+                CloseOpen(RunIssueKind.StillScreen, frame.Time);
+                return;
+            }
+
+            var stillSince = StillSince(kind);
+            if (stillSince is null || frame.Time - stillSince.Value < _options.StuckAfter) return;
+
+            var open = _issues.LastOrDefault(i => i.Kind == RunIssueKind.StillScreen && i.IsOpen);
+            var what = kind == RunFrameKinds.Game ? "游戏画面" : "程序窗口";
+            var minutes = (frame.Time - stillSince.Value).TotalMinutes;
+            if (open is null)
+            {
+                if (_issues.Count >= MaxIssues) return;
+                _issues.Add(new RunIssue
+                {
+                    Kind = RunIssueKind.StillScreen,
+                    Start = stillSince.Value,
+                    End = frame.Time,
+                    IsOpen = true,
+                    Message = $"{what} {minutes:0.#} 分钟没有变化，可能卡住"
+                });
+                warning = $"{what} {minutes:0.#} 分钟没有变化，可能卡住。";
+            }
+            else
+            {
+                open.End = frame.Time;
+                open.Message = $"{what} {minutes:0.#} 分钟没有变化，可能卡住";
+            }
+        }
+
+        if (warning is not null) _logs.LogWarning(Manifest.Id, warning, LogSource);
+    }
+
+    /// <summary>Start of the current run of unchanged frames of <paramref name="kind"/> (the frame before it).</summary>
+    private DateTimeOffset? StillSince(string kind)
+    {
+        DateTimeOffset? since = null;
+        for (var i = _frames.Count - 1; i >= 0; i--)
+        {
+            var f = _frames[i];
+            if (f.Kind != kind) continue;
+            since = f.Time;
+            if (f.Change < 0 || f.Change >= StillThreshold) break;
+        }
+        return since;
+    }
+
+    /// <summary>Flags a program that printed output earlier but has been silent for StuckAfter.</summary>
+    public void CheckSilence(DateTimeOffset now)
+    {
+        string? warning = null;
+        lock (_gate)
+        {
+            if (_finished || _lastOutputAt is not { } last) return;
+            var silent = now - last;
+            var open = _issues.LastOrDefault(i => i.Kind == RunIssueKind.SilentLog && i.IsOpen);
+            if (silent < _options.StuckAfter) return;
+
+            var message = $"程序 {silent.TotalMinutes:0.#} 分钟没有输出日志，可能卡住";
+            if (open is null)
+            {
+                if (_issues.Count >= MaxIssues) return;
+                _issues.Add(new RunIssue { Kind = RunIssueKind.SilentLog, Start = last, End = now, IsOpen = true, Message = message });
+                warning = message + "。";
+            }
+            else
+            {
+                open.End = now;
+                open.Message = message;
+            }
+        }
+
+        if (warning is not null) _logs.LogWarning(Manifest.Id, warning, LogSource);
+    }
+
+    private void CloseOpen(RunIssueKind kind, DateTimeOffset time)
+    {
+        foreach (var issue in _issues.Where(i => i.Kind == kind && i.IsOpen))
+        {
+            issue.IsOpen = false;
+            issue.End = time;
+        }
+    }
+
+    // ---- end of run ----
+
+    /// <summary>Stops watching, keeps the frames worth showing and writes report.html; returns its path.</summary>
+    public string Finish(ScriptRunResult result)
+    {
+        var endedAt = DateTimeOffset.Now;
+        List<RunFrame> frames;
+        List<RunIssue> issues;
+        List<LogEntry> lines;
+        lock (_gate)
+        {
+            if (_finished) throw new InvalidOperationException("The run report was already written.");
+            _finished = true;
+            foreach (var issue in _issues.Where(i => i.IsOpen))
+            {
+                issue.IsOpen = false;
+                issue.End = endedAt;
+            }
+
+            if (!result.WasCancelled && (result.ExitCode != 0 || result.ErrorMessage is not null))
+            {
+                _issues.Add(new RunIssue
+                {
+                    Kind = RunIssueKind.Failed,
+                    Start = endedAt,
+                    End = endedAt,
+                    Message = result.ErrorMessage ?? $"退出码 {result.ExitCode}"
+                });
+            }
+
+            frames = _frames.ToList();
+            issues = _issues.ToList();
+            lines = _logLines.ToList();
+        }
+
+        Dispose();
+
+        var kept = SelectFramesToKeep(frames, issues, StartedAt, endedAt, result.WasCancelled, _options.Interval);
+        DeleteUnkeptFrames(frames, kept);
+
+        var report = new RunReport(
+            Manifest, Mode, Command, StartedAt, endedAt, result,
+            frames.Where(f => kept.Contains(f.Sequence)).ToList(), issues, lines);
+        var path = Path.Combine(ReportDirectory, "report.html");
+        Directory.CreateDirectory(ReportDirectory);
+        File.WriteAllText(path, RunReportWriter.Render(report), new System.Text.UTF8Encoding(false));
+        return path;
+    }
+
+    /// <summary>
+    /// Capture ticks to keep: the start and end, every tick inside a still-screen or silent stretch (thinned
+    /// to a few), the ticks around each error, the last ticks of a failed or stopped run, and a regular
+    /// sample in between so the timeline stays readable.
+    /// </summary>
+    public static HashSet<int> SelectFramesToKeep(
+        IReadOnlyList<RunFrame> frames,
+        IReadOnlyList<RunIssue> issues,
+        DateTimeOffset startedAt,
+        DateTimeOffset endedAt,
+        bool wasCancelled,
+        TimeSpan interval)
+    {
+        var keep = new HashSet<int>();
+        var ticks = frames.GroupBy(f => f.Sequence)
+            .Select(g => (Sequence: g.Key, Time: g.Min(f => f.Time)))
+            .OrderBy(t => t.Sequence)
+            .ToList();
+        if (ticks.Count == 0) return keep;
+
+        keep.Add(ticks[0].Sequence);
+        keep.Add(ticks[^1].Sequence);
+
+        foreach (var issue in issues)
+        {
+            switch (issue.Kind)
+            {
+                case RunIssueKind.StillScreen:
+                case RunIssueKind.SilentLog:
+                    var inside = ticks.Where(t => t.Time >= issue.Start && t.Time <= issue.End).ToList();
+                    foreach (var t in Thin(inside, 6)) keep.Add(t.Sequence);
+                    break;
+                case RunIssueKind.Error:
+                    var before = ticks.LastOrDefault(t => t.Time <= issue.Start);
+                    var after = ticks.FirstOrDefault(t => t.Time > issue.Start);
+                    if (before.Sequence != 0) keep.Add(before.Sequence);
+                    if (after.Sequence != 0) keep.Add(after.Sequence);
+                    break;
+            }
+        }
+
+        var failed = issues.Any(i => i.Kind == RunIssueKind.Failed);
+        if (failed || wasCancelled)
+        {
+            foreach (var t in ticks.TakeLast(4)) keep.Add(t.Sequence);
+        }
+
+        // Regular sample: about 30 pictures over the run, never closer than one interval.
+        var spacing = TimeSpan.FromTicks(Math.Max(interval.Ticks, (endedAt - startedAt).Ticks / 30));
+        var lastKept = DateTimeOffset.MinValue;
+        foreach (var t in ticks)
+        {
+            if (keep.Contains(t.Sequence) || t.Time - lastKept >= spacing)
+            {
+                keep.Add(t.Sequence);
+                lastKept = t.Time;
+            }
+        }
+
+        return keep;
+    }
+
+    private static IEnumerable<T> Thin<T>(IReadOnlyList<T> items, int max)
+    {
+        if (items.Count <= max)
+        {
+            foreach (var item in items) yield return item;
+            yield break;
+        }
+        for (var i = 0; i < max; i++)
+            yield return items[(int)Math.Round(i * (items.Count - 1) / (double)(max - 1))];
+    }
+
+    private void DeleteUnkeptFrames(IEnumerable<RunFrame> frames, HashSet<int> keep)
+    {
+        foreach (var frame in frames.Where(f => !keep.Contains(f.Sequence)))
+        {
+            try { File.Delete(Path.Combine(Capture.FramesDirectory, frame.FileName)); } catch { }
+        }
+    }
+
+    /// <summary>Report folder for a run starting now: logs/reports/&lt;id&gt;-&lt;yyyyMMdd-HHmmss&gt;.</summary>
+    public static string NewReportDirectory(AppPaths paths, string scriptId, DateTimeOffset startedAt)
+        => Path.Combine(ReportsRoot(paths), $"{scriptId}-{startedAt.ToLocalTime():yyyyMMdd-HHmmss}");
+
+    public static string ReportsRoot(AppPaths paths) => Path.Combine(paths.LogsDirectory, "reports");
+
+    /// <summary>Deletes the oldest report folders of <paramref name="scriptId"/> beyond <paramref name="keep"/>.</summary>
+    public static void PruneOldReports(AppPaths paths, string scriptId, int keep)
+    {
+        var root = ReportsRoot(paths);
+        if (!Directory.Exists(root)) return;
+        var prefix = scriptId + "-";
+        var old = Directory.EnumerateDirectories(root)
+            .Where(d =>
+            {
+                var name = Path.GetFileName(d);
+                // <id>-yyyyMMdd-HHmmss: avoid matching another id that starts with this one.
+                return name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                       && name.Length == prefix.Length + 15;
+            })
+            .OrderByDescending(d => Path.GetFileName(d), StringComparer.Ordinal)
+            .Skip(Math.Max(1, keep));
+        foreach (var dir in old)
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    public void Dispose()
+    {
+        _logs.EntryLogged -= OnEntryLogged;
+        _timer.Dispose();
+        lock (_gate) _finished = true;
+    }
+}
+
+public sealed record RunReport(
+    ScriptManifest Manifest,
+    ExecutionSessionMode Mode,
+    string Command,
+    DateTimeOffset StartedAt,
+    DateTimeOffset EndedAt,
+    ScriptRunResult Result,
+    IReadOnlyList<RunFrame> Frames,
+    IReadOnlyList<RunIssue> Issues,
+    IReadOnlyList<LogEntry> LogLines);

@@ -22,11 +22,23 @@ public sealed class InstalledScriptState
     public string? InstalledAssetName { get; set; }
     public ExecutionSessionMode? PreferredSessionMode { get; set; }
 
+    /// <summary>
+    /// What the queue runs for this project: null = not in the queue, "" = start the project normally,
+    /// otherwise the class name of the ok-script one-time task to run.
+    /// </summary>
+    public string? QueueTask { get; set; }
+
+    /// <summary>Game resolution (WIDTHxHEIGHT) to resize to before a queued ok-script task; null = do not resize.</summary>
+    public string? QueueResize { get; set; }
+
     /// <summary>Source the user chose when adding the project (null = the manifest's first source).</summary>
     public DownloadSourceType? SourceType { get; set; }
 
     /// <summary>Folder of an existing install when <see cref="SourceType"/> is Local.</summary>
     public string? LocalDirectory { get; set; }
+
+    /// <summary>report.html of the project's latest run.</summary>
+    public string? LastReportPath { get; set; }
 }
 
 public sealed class AppState
@@ -38,6 +50,22 @@ public sealed class AppState
 
     /// <summary>Check GitHub for a newer OK-Manager when the app starts.</summary>
     public bool AutoCheckAppUpdate { get; set; } = true;
+
+    /// <summary>Screenshot every run and write a report focused on stuck screens and errors.</summary>
+    public bool RunReportEnabled { get; set; } = true;
+
+    /// <summary>Seconds between run report screenshots.</summary>
+    public int RunReportIntervalSeconds { get; set; } = 15;
+
+    /// <summary>Minutes without screen change (or log output) before a run is flagged as stuck.</summary>
+    public int RunReportStuckMinutes { get; set; } = 5;
+
+    /// <summary>The run report settings to use now; null when reports are off.</summary>
+    public RunMonitorOptions? GetRunMonitorOptions() => RunReportEnabled
+        ? new RunMonitorOptions(
+            TimeSpan.FromSeconds(Math.Clamp(RunReportIntervalSeconds, 3, 600)),
+            TimeSpan.FromMinutes(Math.Clamp(RunReportStuckMinutes, 1, 120)))
+        : null;
 
     /// <summary>OK-Manager version of the previous start, to announce an update once. Null on first run.</summary>
     public string? LastRunVersion { get; set; }

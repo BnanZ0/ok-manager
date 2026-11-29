@@ -26,6 +26,8 @@
   "executable": "ok-ww.cmd",
   "arguments": "",
   "workingDirectory": "",
+  "isOkScript": true,
+  "gameWindow": { "process": "Client-Win64-Shipping.exe" },
   "requiresAdmin": true,
   "supportsChildSession": true,
   "defaultSessionMode": "ChildSession"

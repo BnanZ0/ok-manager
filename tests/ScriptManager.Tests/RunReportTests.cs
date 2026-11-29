@@ -1,0 +1,246 @@
+using ScriptManager.Core.Models;
+using ScriptManager.Core.Services;
+using ScriptManager.Win32;
+
+namespace ScriptManager.Tests;
+
+public sealed class RunReportTests : IDisposable
+{
+    private static readonly RunMonitorOptions Options = new(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(2));
+    private readonly string _tempRoot;
+    private readonly AppPaths _paths;
+    private readonly LogHubService _logs;
+
+    public RunReportTests()
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), "ScriptManagerTests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempRoot);
+        _paths = new AppPaths(_tempRoot);
+        _paths.EnsureDirectoriesExist();
+        _logs = new LogHubService(_paths);
+    }
+
+    private RunMonitor NewMonitor(ScriptManifest? manifest = null) => new(
+        manifest ?? new ScriptManifest { Id = "demo", Name = "Demo", GameWindow = new GameWindowSpec { Process = "Game.exe" } },
+        ExecutionSessionMode.MainDesktop,
+        "\"demo.exe\" --run",
+        Path.Combine(_tempRoot, "report"),
+        Options,
+        _logs);
+
+    private static RunFrame Frame(int seq, DateTimeOffset time, string kind, double change)
+        => new(seq, time, kind, $"{seq:D5}-{kind}.jpg", 1280, 720, change, kind);
+
+    private static LogEntry Line(DateTimeOffset time, LogLevelKind level, string message)
+        => new(time.ToUniversalTime(), "demo", level, "stdout", message);
+
+    [Fact]
+    public void StillGameScreen_IsFlaggedAfterStuckTime_AndClosedWhenItMoves()
+    {
+        using var monitor = NewMonitor();
+        var t0 = DateTimeOffset.Now;
+
+        monitor.AddFrame(Frame(1, t0, RunFrameKinds.Game, -1));
+        for (var i = 1; i <= 12; i++) // 12 × 10 s = 2 min without change
+            monitor.AddFrame(Frame(i + 1, t0.AddSeconds(i * 10), RunFrameKinds.Game, 0.001));
+
+        var issue = Assert.Single(monitor.Issues);
+        Assert.Equal(RunIssueKind.StillScreen, issue.Kind);
+        Assert.True(issue.IsOpen);
+        Assert.Equal(t0, issue.Start);
+
+        monitor.AddFrame(Frame(14, t0.AddSeconds(130), RunFrameKinds.Game, 0.4));
+        Assert.False(Assert.Single(monitor.Issues).IsOpen);
+    }
+
+    [Fact]
+    public void StillAppWindow_DoesNotCount_WhenTheGameIsCaptured()
+    {
+        using var monitor = NewMonitor();
+        var t0 = DateTimeOffset.Now;
+        for (var i = 0; i <= 20; i++)
+        {
+            monitor.AddFrame(Frame(i + 1, t0.AddSeconds(i * 10), RunFrameKinds.App, i == 0 ? -1 : 0));
+            monitor.AddFrame(Frame(i + 1, t0.AddSeconds(i * 10), RunFrameKinds.Game, i == 0 ? -1 : 0.3));
+        }
+
+        Assert.Empty(monitor.Issues);
+    }
+
+    [Fact]
+    public void ErrorLines_AreDetectedAndMerged()
+    {
+        Assert.True(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.StdErr, "2026-11-30 | ERROR | 首次使用请先打开图形界面")));
+        Assert.True(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.StdOut, "Traceback (most recent call last):")));
+        Assert.True(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.StdOut, "  ValueError: bad value")));
+        Assert.False(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.StdOut, "no errors found, error count 0")));
+        Assert.False(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.Info, "ERROR in an info line from the manager")));
+
+        using var monitor = NewMonitor();
+        var t0 = DateTimeOffset.Now;
+        monitor.AddLog(Line(t0, LogLevelKind.StdErr, "ERROR first"));
+        monitor.AddLog(Line(t0.AddSeconds(2), LogLevelKind.StdErr, "ERROR second"));
+        monitor.AddLog(Line(t0.AddSeconds(60), LogLevelKind.StdErr, "ERROR later"));
+
+        var issues = monitor.Issues;
+        Assert.Equal(2, issues.Count);
+        Assert.Equal(2, issues[0].Count);
+        Assert.Equal("ERROR first", issues[0].Message);
+    }
+
+    [Fact]
+    public void SilentLog_IsFlaggedOnlyForProgramsThatPrintOutput()
+    {
+        using var quiet = NewMonitor();
+        quiet.CheckSilence(DateTimeOffset.Now.AddHours(1));
+        Assert.Empty(quiet.Issues);
+
+        using var monitor = NewMonitor();
+        var t0 = DateTimeOffset.Now;
+        monitor.AddLog(Line(t0, LogLevelKind.StdOut, "working"));
+        monitor.CheckSilence(t0.AddMinutes(1));
+        Assert.Empty(monitor.Issues);
+
+        monitor.CheckSilence(t0.AddMinutes(3));
+        Assert.Equal(RunIssueKind.SilentLog, Assert.Single(monitor.Issues).Kind);
+
+        monitor.AddLog(Line(t0.AddMinutes(4), LogLevelKind.StdOut, "back"));
+        Assert.False(Assert.Single(monitor.Issues).IsOpen);
+    }
+
+    [Fact]
+    public void FramesToKeep_ThinsQuietStretches_ButKeepsIssuesAndTheEnd()
+    {
+        var t0 = DateTimeOffset.Now;
+        var frames = Enumerable.Range(1, 360) // one hour at 10 s
+            .Select(i => Frame(i, t0.AddSeconds((i - 1) * 10), RunFrameKinds.Game, 0.3))
+            .ToList();
+        var error = new RunIssue { Kind = RunIssueKind.Error, Start = t0.AddSeconds(1005), End = t0.AddSeconds(1005) };
+        var failed = new RunIssue { Kind = RunIssueKind.Failed, Start = t0.AddHours(1), End = t0.AddHours(1) };
+
+        var keep = RunMonitor.SelectFramesToKeep(frames, new[] { error, failed }, t0, t0.AddHours(1), false, TimeSpan.FromSeconds(10));
+
+        Assert.Contains(1, keep);
+        Assert.Contains(360, keep);
+        Assert.Contains(101, keep); // the tick before the error (1000 s)
+        Assert.Contains(102, keep); // and after it (1010 s)
+        Assert.Contains(357, keep); // last ticks of a failed run
+        Assert.InRange(keep.Count, 30, 45);
+    }
+
+    [Fact]
+    public void Finish_WritesReportWithIssues_AndDeletesUnkeptFrames()
+    {
+        var monitor = NewMonitor();
+        Directory.CreateDirectory(monitor.Capture.FramesDirectory);
+        var t0 = DateTimeOffset.Now;
+        for (var i = 1; i <= 100; i++)
+        {
+            var frame = Frame(i, t0.AddSeconds(i), RunFrameKinds.Game, i == 1 ? -1 : 0.5);
+            File.WriteAllBytes(Path.Combine(monitor.Capture.FramesDirectory, frame.FileName), new byte[] { 1 });
+            monitor.AddFrame(frame);
+        }
+        monitor.AddLog(Line(t0.AddSeconds(50), LogLevelKind.StdErr, "ERROR <boom> & co"));
+
+        var path = monitor.Finish(new ScriptRunResult("demo", 1, false));
+
+        var html = File.ReadAllText(path);
+        Assert.Contains("Demo", html);
+        Assert.Contains("ERROR &lt;boom&gt; &amp; co", html);
+        Assert.Contains("失败：退出码 1", html);
+        Assert.Contains("frames/00050-game.jpg", html);
+        var left = Directory.GetFiles(monitor.Capture.FramesDirectory).Length;
+        Assert.InRange(left, 5, 99);
+    }
+
+    [Fact]
+    public void GameWindowSpec_MatchesProcessAndTitleAlternatives()
+    {
+        var spec = new GameWindowSpec { Process = "StarRail.exe" };
+        Assert.True(spec.Matches("starrail.exe", "崩坏：星穹铁道"));
+        Assert.True(spec.Matches("StarRail", null));
+        Assert.False(spec.Matches("Other.exe", "崩坏：星穹铁道"));
+
+        var titled = new GameWindowSpec { Title = "鸣潮|Wuthering Waves" };
+        Assert.True(titled.Matches("x.exe", "Wuthering Waves  "));
+        Assert.False(titled.Matches("x.exe", "Notepad"));
+        Assert.False(new GameWindowSpec().Matches("x.exe", "anything"));
+    }
+
+    [Fact]
+    public void PruneOldReports_KeepsNewestOfThatProjectOnly()
+    {
+        var root = RunMonitor.ReportsRoot(_paths);
+        foreach (var name in new[] { "demo-20261101-000000", "demo-20261102-000000", "demo-20261103-000000", "demo2-20261101-000000" })
+            Directory.CreateDirectory(Path.Combine(root, name));
+
+        RunMonitor.PruneOldReports(_paths, "demo", keep: 2);
+
+        var left = Directory.GetDirectories(root).Select(Path.GetFileName).OrderBy(n => n).ToArray();
+        Assert.Equal(new[] { "demo-20261102-000000", "demo-20261103-000000", "demo2-20261101-000000" }, left);
+    }
+
+    private sealed class FakeCapturer : IWindowCapturer
+    {
+        public int Calls;
+
+        public WindowCaptureResult? CaptureProcessWindow(IReadOnlyCollection<int> processIds, GameWindowSpec? exclude, string jpegPath)
+        {
+            Interlocked.Increment(ref Calls);
+            Assert.NotEmpty(processIds);
+            File.WriteAllBytes(jpegPath, new byte[] { 0xFF, 0xD8 });
+            return new WindowCaptureResult("cmd", 640, 360, new byte[FrameFingerprint.Width * FrameFingerprint.Height]);
+        }
+
+        public WindowCaptureResult? CaptureMatchingWindow(GameWindowSpec spec, string jpegPath) => null;
+    }
+
+    [Fact]
+    public async Task Coordinator_RunsWithScreenshots_AndReturnsReportPath()
+    {
+        var capturer = new FakeCapturer();
+        using var runner = new MainDesktopScriptRunner(_paths, _logs, new Win32ProcessJobFactory(), capturer);
+        var coordinator = new ScriptExecutionCoordinator(new IScriptSessionRunner[] { runner }, _logs, _paths,
+            () => new RunMonitorOptions(TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(5)));
+        var manifest = new ScriptManifest
+        {
+            Id = "demo",
+            Name = "Demo",
+            InstallDirectory = Environment.SystemDirectory,
+            Executable = "cmd.exe",
+            Arguments = "/c echo started & ping -n 7 127.0.0.1 >nul & echo ERROR something broke & exit /b 2"
+        };
+
+        var result = await coordinator.RunAsync(manifest, ExecutionSessionMode.MainDesktop);
+
+        Assert.Equal(2, result.ExitCode);
+        Assert.NotNull(result.ReportPath);
+        Assert.True(File.Exists(result.ReportPath));
+        Assert.True(capturer.Calls >= 2, $"captured {capturer.Calls} times");
+        var html = await File.ReadAllTextAsync(result.ReportPath!);
+        Assert.Contains("ERROR something broke", html);
+        Assert.Contains("-app.jpg", html);
+    }
+
+    [Fact]
+    public async Task Coordinator_WritesNoReport_WhenReportsAreOff()
+    {
+        using var runner = new MainDesktopScriptRunner(_paths, _logs, new Win32ProcessJobFactory(), new FakeCapturer());
+        var coordinator = new ScriptExecutionCoordinator(new IScriptSessionRunner[] { runner }, _logs, _paths, () => null);
+        var manifest = new ScriptManifest
+        {
+            Id = "demo", Name = "Demo", InstallDirectory = Environment.SystemDirectory, Executable = "cmd.exe", Arguments = "/c exit 0"
+        };
+
+        var result = await coordinator.RunAsync(manifest, ExecutionSessionMode.MainDesktop);
+
+        Assert.Null(result.ReportPath);
+        Assert.False(Directory.Exists(RunMonitor.ReportsRoot(_paths)));
+    }
+
+    public void Dispose()
+    {
+        _logs.Dispose();
+        try { Directory.Delete(_tempRoot, recursive: true); } catch { }
+    }
+}

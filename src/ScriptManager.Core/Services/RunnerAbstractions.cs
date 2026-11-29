@@ -11,6 +11,9 @@ public interface IProcessJob : IDisposable
 
     /// <summary>Number of processes still alive in the job (children included).</summary>
     int ActiveProcessCount { get; }
+
+    /// <summary>Ids of the processes in the job (children included).</summary>
+    IReadOnlyList<int> GetProcessIds();
 }
 
 public static class ProcessJobExtensions
@@ -38,16 +41,22 @@ public sealed record ScriptRunResult(
     string ScriptId,
     int ExitCode,
     bool WasCancelled,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null)
+{
+    /// <summary>The run report (report.html) written for this run, if any.</summary>
+    public string? ReportPath { get; init; }
+}
 
 public interface IScriptSessionRunner
 {
     ExecutionSessionMode SessionMode { get; }
     bool IsRunning(string scriptId);
+    /// <param name="capture">Screenshot the run for its report; null = no screenshots.</param>
     Task<ScriptRunResult> RunAsync(
         ScriptManifest manifest,
         string? argumentsOverride = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        RunCapture? capture = null);
     Task StopAsync(string scriptId, CancellationToken cancellationToken = default);
     Task StopAllAsync(CancellationToken cancellationToken = default);
 }

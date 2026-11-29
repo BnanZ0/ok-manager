@@ -35,6 +35,9 @@ public partial class SettingsViewModel : ViewModelBase
         _appState = appState;
         _updateService = updateService;
         _autoCheckAppUpdate = appState.AutoCheckAppUpdate;
+        _runReportEnabled = appState.RunReportEnabled;
+        _selectedReportInterval = Closest(ReportIntervals, appState.RunReportIntervalSeconds);
+        _selectedStuckMinutes = Closest(StuckMinuteOptions, appState.RunReportStuckMinutes);
         _selectedTheme = ThemeOptions.FirstOrDefault(t => t.Key == appState.ThemePreference) ?? ThemeOptions[0];
         ApplyTheme(_selectedTheme.Key);
         Reload();
@@ -148,6 +151,52 @@ public partial class SettingsViewModel : ViewModelBase
 
     /// <summary>The changelog sections of the new versions, as plain text.</summary>
     public string UpdateNotes => AvailableUpdate is { } u ? FormatNotes(u.Notes) : string.Empty;
+
+    // ---- 运行报告 ----
+
+    public sealed record NumberOption(int Value, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    public IReadOnlyList<NumberOption> ReportIntervals { get; } = new[] { 5, 10, 15, 30, 60 }
+        .Select(s => new NumberOption(s, $"每 {s} 秒")).ToArray();
+
+    public IReadOnlyList<NumberOption> StuckMinuteOptions { get; } = new[] { 2, 3, 5, 10, 15, 30 }
+        .Select(m => new NumberOption(m, $"{m} 分钟")).ToArray();
+
+    private static NumberOption Closest(IReadOnlyList<NumberOption> options, int value)
+        => options.OrderBy(o => Math.Abs(o.Value - value)).First();
+
+    [ObservableProperty]
+    private bool _runReportEnabled;
+
+    [ObservableProperty]
+    private NumberOption _selectedReportInterval;
+
+    [ObservableProperty]
+    private NumberOption _selectedStuckMinutes;
+
+    async partial void OnRunReportEnabledChanged(bool value)
+    {
+        if (_appState.RunReportEnabled == value) return;
+        _appState.RunReportEnabled = value;
+        await _stateStore.SaveAsync(_appState);
+    }
+
+    async partial void OnSelectedReportIntervalChanged(NumberOption value)
+    {
+        if (value is null || _appState.RunReportIntervalSeconds == value.Value) return;
+        _appState.RunReportIntervalSeconds = value.Value;
+        await _stateStore.SaveAsync(_appState);
+    }
+
+    async partial void OnSelectedStuckMinutesChanged(NumberOption value)
+    {
+        if (value is null || _appState.RunReportStuckMinutes == value.Value) return;
+        _appState.RunReportStuckMinutes = value.Value;
+        await _stateStore.SaveAsync(_appState);
+    }
 
     async partial void OnAutoCheckAppUpdateChanged(bool value)
     {

@@ -19,6 +19,7 @@ public sealed class JobObject : IProcessJob
     private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
     private const int JobObjectExtendedLimitInformation = 9;
     private const int JobObjectBasicAccountingInformation = 1;
+    private const int JobObjectBasicProcessIdList = 3;
 
     private IntPtr _handle;
     private bool _disposed;
@@ -95,6 +96,32 @@ public sealed class JobObject : IProcessJob
             }
 
             return (int)info.ActiveProcesses;
+        }
+    }
+
+    /// <summary>Ids of the processes currently in the job (children included).</summary>
+    public IReadOnlyList<int> GetProcessIds()
+    {
+        if (_disposed || _handle == IntPtr.Zero) return Array.Empty<int>();
+
+        // JOBOBJECT_BASIC_PROCESS_ID_LIST: two DWORD counts, then ULONG_PTR ids.
+        const int capacity = 1024;
+        var size = 8 + IntPtr.Size * capacity;
+        var buffer = Marshal.AllocHGlobal(size);
+        try
+        {
+            if (!QueryInformationJobObjectRaw(_handle, JobObjectBasicProcessIdList, buffer, (uint)size, IntPtr.Zero))
+                return Array.Empty<int>();
+
+            var count = Math.Min(Marshal.ReadInt32(buffer, 4), capacity);
+            var ids = new int[count];
+            for (var i = 0; i < count; i++)
+                ids[i] = (int)Marshal.ReadIntPtr(buffer, 8 + i * IntPtr.Size).ToInt64();
+            return ids;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
         }
     }
 
@@ -182,6 +209,15 @@ public sealed class JobObject : IProcessJob
         IntPtr hJob,
         int jobObjectInfoClass,
         out JOBOBJECT_BASIC_ACCOUNTING_INFORMATION lpJobObjectInfo,
+        uint cbJobObjectInfoLength,
+        IntPtr lpReturnLength);
+
+    [DllImport("kernel32.dll", EntryPoint = "QueryInformationJobObject", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryInformationJobObjectRaw(
+        IntPtr hJob,
+        int jobObjectInfoClass,
+        IntPtr lpJobObjectInfo,
         uint cbJobObjectInfoLength,
         IntPtr lpReturnLength);
 

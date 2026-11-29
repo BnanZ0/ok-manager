@@ -48,8 +48,47 @@ public sealed class OkScriptTaskTests : IDisposable
     public void TaskArguments_RunTaskHeadlessAndExit()
     {
         var task = new OkScriptTask(2, "src.tasks.DailyTask", "DailyTask");
-        Assert.Equal("-t 2 -e -h", OkScriptTaskService.AppendTaskArguments("", task));
-        Assert.Equal("-X utf8 -u \"main.py\" -t 2 -e -h", OkScriptTaskService.AppendTaskArguments("-X utf8 -u \"main.py\"", task));
+        Assert.Equal("-t 2 -e --headless", OkScriptTaskService.AppendTaskArguments("", task));
+        Assert.Equal("-X utf8 -u \"main.py\" -t 2 -e --headless", OkScriptTaskService.AppendTaskArguments("-X utf8 -u \"main.py\"", task));
+        Assert.Equal("-t 2 -e --headless -r 1920x1080", OkScriptTaskService.AppendTaskArguments(null, task, new GameResolution(1920, 1080)));
+    }
+
+    [Theory]
+    [InlineData("1920x1080", 1920, 1080)]
+    [InlineData(" 2560 X 1440 ", 2560, 1440)]
+    [InlineData("1280*720", 1280, 720)]
+    [InlineData("1600,900", 1600, 900)]
+    public void Resolution_ParsesOkScriptFormats(string text, int width, int height)
+    {
+        Assert.True(GameResolution.TryParse(text, out var r));
+        Assert.Equal(new GameResolution(width, height), r);
+        Assert.Equal($"{width}x{height}", r!.ToString());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("1920")]
+    [InlineData("0x1080")]
+    [InlineData("abcxdef")]
+    public void Resolution_RejectsInvalid(string text)
+    {
+        Assert.False(GameResolution.TryParse(text, out _));
+    }
+
+    [Fact]
+    public void LoadTasks_FindsRootConfigAndIgnoresConfigWithoutTasks()
+    {
+        // ok-wuthering-waves keeps config.py at the root (main.py: from config import config).
+        var project = Path.Combine(_tempRoot, "root");
+        Directory.CreateDirectory(Path.Combine(project, "src"));
+        File.WriteAllText(Path.Combine(project, "config.py"), Config);
+        File.WriteAllText(Path.Combine(project, "src", "config.py"), "x = 1");
+        Assert.Equal(4, OkScriptTaskService.LoadTasks(project).Count);
+
+        var other = Path.Combine(_tempRoot, "other");
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "config.py"), "settings = {}");
+        Assert.Empty(OkScriptTaskService.LoadTasks(other));
     }
 
     [Fact]

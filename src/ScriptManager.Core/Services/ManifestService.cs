@@ -178,6 +178,26 @@ public sealed class ManifestService
     }
 
     /// <summary>
+    /// The manifest the queue runs when no ok-script task is chosen: <paramref name="manifest"/> with its
+    /// <see cref="ScriptManifest.QueueExecutable"/> / <see cref="ScriptManifest.QueueArguments"/> applied,
+    /// or <paramref name="manifest"/> itself when it sets neither.
+    /// </summary>
+    public static ScriptManifest CreateQueueRunManifest(ScriptManifest manifest)
+    {
+        if (string.IsNullOrWhiteSpace(manifest.QueueExecutable) && manifest.QueueArguments is null)
+            return manifest;
+
+        var copy = JsonSerializer.Deserialize<ScriptManifest>(
+            JsonSerializer.Serialize(manifest, JsonOptions), JsonOptions)!;
+        copy.ManifestPath = manifest.ManifestPath;
+        if (!string.IsNullOrWhiteSpace(manifest.QueueExecutable))
+            copy.Executable = manifest.QueueExecutable;
+        if (manifest.QueueArguments is not null)
+            copy.Arguments = manifest.QueueArguments;
+        return copy;
+    }
+
+    /// <summary>
     /// Validates a folder picked for "使用本地 Git Clone": a git checkout containing the profile's
     /// main script. Returns an error message, or null when it is usable.
     /// </summary>

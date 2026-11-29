@@ -10,15 +10,17 @@ public sealed class MainDesktopScriptRunner : IScriptSessionRunner, IDisposable
     private readonly AppPaths _paths;
     private readonly LogHubService _logs;
     private readonly IProcessJobFactory _jobFactory;
+    private readonly IWindowCapturer? _capturer;
     private readonly ConcurrentDictionary<string, ActiveProcess> _active = new(StringComparer.OrdinalIgnoreCase);
 
     public ExecutionSessionMode SessionMode => ExecutionSessionMode.MainDesktop;
 
-    public MainDesktopScriptRunner(AppPaths paths, LogHubService logs, IProcessJobFactory jobFactory)
+    public MainDesktopScriptRunner(AppPaths paths, LogHubService logs, IProcessJobFactory jobFactory, IWindowCapturer? capturer = null)
     {
         _paths = paths;
         _logs = logs;
         _jobFactory = jobFactory;
+        _capturer = capturer;
     }
 
     public bool IsRunning(string scriptId) => _active.ContainsKey(scriptId);
@@ -26,7 +28,8 @@ public sealed class MainDesktopScriptRunner : IScriptSessionRunner, IDisposable
     public async Task<ScriptRunResult> RunAsync(
         ScriptManifest manifest,
         string? argumentsOverride = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        RunCapture? capture = null)
     {
         var exePath = _paths.ResolveExecutablePath(manifest);
         if (!File.Exists(exePath))
@@ -41,6 +44,7 @@ public sealed class MainDesktopScriptRunner : IScriptSessionRunner, IDisposable
 
         var needsElevation = manifest.RequiresAdmin && !IsProcessElevated();
         var active = new ActiveProcess(CancellationTokenSource.CreateLinkedTokenSource(cancellationToken));
+        RunFrameRecorder? recorder = null;
 
         if (!_active.TryAdd(manifest.Id, active))
         {
@@ -72,6 +76,11 @@ public sealed class MainDesktopScriptRunner : IScriptSessionRunner, IDisposable
                 psi.RedirectStandardOutput = true;
                 psi.RedirectStandardError = true;
                 psi.CreateNoWindow = true;
+                if (ResolveOutputEncoding(manifest, _logs) is { } encoding)
+                {
+                    psi.StandardOutputEncoding = encoding;
+                    psi.StandardErrorEncoding = encoding;
+                }
             }
 
             var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -115,6 +124,17 @@ public sealed class MainDesktopScriptRunner : IScriptSessionRunner, IDisposable
                 process.BeginErrorReadLine();
             }
 
+            if (capture is not null && _capturer is not null)
+            {
+                var rootId = process.Id;
+                recorder = new RunFrameRecorder(
+                    _capturer,
+                    capture,
+                    () => active.Job is { } j ? j.GetProcessIds() : new[] { rootId },
+                    warning => _logs.LogWarning(manifest.Id, warning, RunMonitor.LogSource));
+                recorder.Start();
+            }
+
             using var reg = active.Cts.Token.Register(() => TerminateActive(active, manifest.Id));
 
             try
@@ -146,6 +166,7 @@ public sealed class MainDesktopScriptRunner : IScriptSessionRunner, IDisposable
         }
         finally
         {
+            if (recorder is not null) await recorder.DisposeAsync().ConfigureAwait(false);
             _active.TryRemove(manifest.Id, out _);
             active.Dispose();
         }
@@ -190,6 +211,24 @@ public sealed class MainDesktopScriptRunner : IScriptSessionRunner, IDisposable
         catch (Exception ex)
         {
             _logs.LogWarning(scriptId, $"Termination cleanup note: {ex.Message}", "Runner");
+        }
+    }
+
+    private static System.Text.Encoding? ResolveOutputEncoding(ScriptManifest manifest, LogHubService logs)
+    {
+        if (string.IsNullOrWhiteSpace(manifest.OutputEncoding))
+            return null;
+
+        try
+        {
+            var encoding = System.Text.Encoding.GetEncoding(manifest.OutputEncoding.Trim());
+            // Encoding.UTF8 writes a BOM preamble; decoding never needs one.
+            return encoding.CodePage == 65001 ? new System.Text.UTF8Encoding(false) : encoding;
+        }
+        catch (ArgumentException)
+        {
+            logs.LogWarning(manifest.Id, $"未知的输出编码「{manifest.OutputEncoding}」，改用系统默认编码。", "运行器");
+            return null;
         }
     }
 

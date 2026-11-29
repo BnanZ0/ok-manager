@@ -14,5 +14,6 @@ public sealed class CatalogProjectViewModel
     public string Name => Manifest.Name;
     public string Description => Manifest.Description;
     public string SourceSummary => "可选来源: " + string.Join(" / ",
-        Manifest.GetDownloadSources().Select(s => SourceOptionViewModel.ShortName(s.Type)).Append("本地安装").Append("Git Clone"));
+        Manifest.GetDownloadSources().Select(s => SourceOptionViewModel.ShortName(s.Type)).Append("本地安装")
+            .Concat(Manifest.IsOkScript ? new[] { "Git Clone" } : Array.Empty<string>()));
 }

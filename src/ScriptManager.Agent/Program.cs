@@ -78,6 +78,14 @@ internal static class Program
                         StopAllScripts();
                         break;
 
+                    case AgentMessageType.CaptureNow:
+                        if (!string.IsNullOrWhiteSpace(msg.ScriptId) &&
+                            ActiveScripts.TryGetValue(msg.ScriptId, out var capturing))
+                        {
+                            capturing.Capture?.CaptureNow?.Invoke();
+                        }
+                        break;
+
                     case AgentMessageType.Shutdown:
                         StopAllScripts();
                         cts.Cancel();
@@ -212,6 +220,11 @@ internal static class Program
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
 
+            if (!string.IsNullOrWhiteSpace(request.CaptureDirectory))
+            {
+                StartCapture(request, managed, process.Id);
+            }
+
             await SendAsync(new AgentMessage
             {
                 Type = AgentMessageType.ScriptStarted,
@@ -265,9 +278,54 @@ internal static class Program
         }
         finally
         {
+            if (managed.Recorder is not null)
+            {
+                await managed.Recorder.DisposeAsync().ConfigureAwait(false);
+            }
             ActiveScripts.TryRemove(scriptId, out _);
             managed.Dispose();
         }
+    }
+
+    /// <summary>Screenshots the script's window and the game window in this session for the host's run report.</summary>
+    private static void StartCapture(AgentMessage request, ManagedScriptProcess managed, int rootProcessId)
+    {
+        var scriptId = request.ScriptId ?? "unknown";
+        var game = new GameWindowSpec { Process = request.GameProcess, Title = request.GameTitle };
+        var capture = new RunCapture
+        {
+            FramesDirectory = request.CaptureDirectory!,
+            Interval = TimeSpan.FromMilliseconds(Math.Max(2000, request.CaptureIntervalMs)),
+            GameWindow = game.IsEmpty ? null : game,
+            OnFrame = frame => _ = SendAsync(new AgentMessage
+            {
+                Type = AgentMessageType.Frame,
+                ScriptId = scriptId,
+                FrameSequence = frame.Sequence,
+                FrameTime = frame.Time,
+                FrameKind = frame.Kind,
+                FrameFile = frame.FileName,
+                FrameWidth = frame.Width,
+                FrameHeight = frame.Height,
+                FrameChange = frame.Change,
+                FrameTitle = frame.WindowTitle
+            })
+        };
+
+        managed.Capture = capture;
+        managed.Recorder = new RunFrameRecorder(
+            new WindowCapturer(),
+            capture,
+            () => managed.Job is { } job ? job.GetProcessIds() : new[] { rootProcessId },
+            warning => _ = SendAsync(new AgentMessage
+            {
+                Type = AgentMessageType.Log,
+                ScriptId = scriptId,
+                LogLevel = LogLevelKind.Warning,
+                LogSource = RunMonitor.LogSource,
+                Message = warning
+            }));
+        managed.Recorder.Start();
     }
 
     private static void StopScript(string scriptId)
@@ -336,6 +394,8 @@ internal static class Program
         public CancellationTokenSource Cts { get; }
         public Process? Process { get; set; }
         public JobObject? Job { get; set; }
+        public RunCapture? Capture { get; set; }
+        public RunFrameRecorder? Recorder { get; set; }
 
         public ManagedScriptProcess(CancellationTokenSource cts)
         {

@@ -53,15 +53,6 @@
                     </Button>
 
                     <Button Classes="nav-item"
-                            Classes.active="{Binding IsQueueSelected}"
-                            Command="{Binding SelectQueueCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="10">
-                            <TextBlock Text="&#x25B6;" FontSize="12" VerticalAlignment="Center" />
-                            <TextBlock Text="执行队列" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-
-                    <Button Classes="nav-item"
                             Classes.active="{Binding IsLogsSelected}"
                             Command="{Binding SelectLogsCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
@@ -107,7 +98,8 @@
                 <TextBlock Text="{Binding StatusBarText}" Classes="muted" />
             </Border>
 
-            <ContentControl Content="{Binding CurrentPage}" Padding="24,20" />
+            <!-- Pages pad themselves, so a page's dialog overlay can dim the whole page. -->
+            <ContentControl Content="{Binding CurrentPage}" />
         </DockPanel>
     </Grid>
 </Window>

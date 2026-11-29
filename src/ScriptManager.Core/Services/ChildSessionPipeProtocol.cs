@@ -16,7 +16,13 @@ public enum AgentMessageType
     Log,
     ScriptStarted,
     ScriptExited,
-    Error
+    Error,
+
+    /// <summary>Agent → host: a run-report screenshot was saved (Frame* fields).</summary>
+    Frame,
+
+    /// <summary>Host → agent: take a run-report screenshot of ScriptId now.</summary>
+    CaptureNow
 }
 
 public sealed class AgentMessage
@@ -36,6 +42,24 @@ public sealed class AgentMessage
     public int AgentPid { get; set; }
     public uint SessionId { get; set; }
     public bool IsElevated { get; set; }
+
+    // ---- run report screenshots ----
+
+    /// <summary>StartScript: folder to save screenshots in; null = no screenshots.</summary>
+    public string? CaptureDirectory { get; set; }
+    public int CaptureIntervalMs { get; set; }
+    public string? GameProcess { get; set; }
+    public string? GameTitle { get; set; }
+
+    /// <summary>Frame: the saved screenshot.</summary>
+    public int FrameSequence { get; set; }
+    public DateTimeOffset? FrameTime { get; set; }
+    public string? FrameKind { get; set; }
+    public string? FrameFile { get; set; }
+    public int FrameWidth { get; set; }
+    public int FrameHeight { get; set; }
+    public double FrameChange { get; set; }
+    public string? FrameTitle { get; set; }
 
     public static readonly JsonSerializerOptions JsonOptions = new()
     {

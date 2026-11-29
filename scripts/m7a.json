@@ -1,0 +1,36 @@
+{
+  "id": "m7a",
+  "name": "三月七小助手（崩坏：星穹铁道）",
+  "description": "崩坏：星穹铁道自动化工具，启动打开图形界面（首次使用需在其中确认），队列中以命令行完整运行，仅支持在主桌面会话运行。",
+  "category": "游戏自动化",
+  "homepageUrl": "https://github.com/moesnow/March7thAssistant",
+  "sources": [
+    {
+      "type": "MirrorChyan",
+      "resourceId": "March7thAssistant",
+      "channel": "stable",
+      "packageExtension": ".zip",
+      "installerType": "Archive",
+      "stripTopLevelDirectory": true
+    },
+    {
+      "type": "GitHubRelease",
+      "repo": "moesnow/March7thAssistant",
+      "assetPattern": "March7thAssistant_full.7z|March7thAssistant_full.zip",
+      "includePrereleases": false,
+      "installerType": "Archive",
+      "stripTopLevelDirectory": true
+    }
+  ],
+  "installDirectory": "installed/m7a",
+  "executable": "March7th Launcher.exe",
+  "arguments": "",
+  "queueExecutable": "March7th Assistant.exe",
+  "queueArguments": "main --non-interactive --after-finish Exit",
+  "workingDirectory": "",
+  "outputEncoding": "utf-8",
+  "gameWindow": { "process": "StarRail.exe" },
+  "requiresAdmin": true,
+  "supportsChildSession": false,
+  "defaultSessionMode": "MainDesktop"
+}

@@ -9,44 +9,94 @@ public sealed record OkScriptTask(int Index, string Module, string ClassName)
     public override string ToString() => ClassName;
 }
 
+/// <summary>Game window client size for ok-script's <c>-r</c>, written <c>WIDTHxHEIGHT</c>.</summary>
+public sealed partial record GameResolution(int Width, int Height)
+{
+    public static readonly IReadOnlyList<GameResolution> Presets = new[]
+    {
+        new GameResolution(1280, 720),
+        new GameResolution(1600, 900),
+        new GameResolution(1920, 1080),
+        new GameResolution(2560, 1440),
+        new GameResolution(3840, 2160)
+    };
+
+    public override string ToString() => $"{Width}x{Height}";
+
+    /// <summary>Parses <c>1920x1080</c> (also <c>*</c>, <c>,</c> or <c>×</c> as separator), as ok-script does.</summary>
+    public static bool TryParse(string? text, out GameResolution? resolution)
+    {
+        resolution = null;
+        var m = SizePattern().Match(text ?? string.Empty);
+        if (!m.Success || !int.TryParse(m.Groups[1].Value, out var w) || !int.TryParse(m.Groups[2].Value, out var h)
+            || w <= 0 || h <= 0)
+            return false;
+        resolution = new GameResolution(w, h);
+        return true;
+    }
+
+    [GeneratedRegex(@"^\s*(\d{1,5})\s*[xX*,×]\s*(\d{1,5})\s*$")]
+    private static partial Regex SizePattern();
+}
+
 /// <summary>
 /// Reads the <c>onetime_tasks</c> of an ok-script project (<c>src/config.py</c>) so a queue item can
-/// pick one, and builds the command line that runs it: <c>-t &lt;index&gt; -e -h</c>
-/// (run that task, exit when it is done, headless console mode instead of the Qt window).
+/// pick one, and builds the command line that runs it (see <see cref="BuildTaskArguments"/>).
 /// </summary>
 public static partial class OkScriptTaskService
 {
-    /// <summary>Arguments added to the launch arguments to run <paramref name="task"/> in console mode.</summary>
-    public static string BuildTaskArguments(OkScriptTask task) => $"-t {task.Index} -e -h";
+    /// <summary>
+    /// Arguments that run <paramref name="task"/> in console mode: <c>-t</c> the task's 1-based index,
+    /// <c>-e</c> exit when it is done, <c>--headless</c> no Qt window, and <c>-r WIDTHxHEIGHT</c> to resize
+    /// the game window first when <paramref name="resize"/> is set.
+    /// The long <c>--headless</c> is required: ok-script's logger parses argv again with argparse's default
+    /// <c>-h/--help</c>, so <c>-h</c> prints usage and exits with code 0.
+    /// </summary>
+    public static string BuildTaskArguments(OkScriptTask task, GameResolution? resize = null)
+        => resize is null ? $"-t {task.Index} -e --headless" : $"-t {task.Index} -e --headless -r {resize}";
 
-    public static string AppendTaskArguments(string? baseArguments, OkScriptTask task)
+    public static string AppendTaskArguments(string? baseArguments, OkScriptTask task, GameResolution? resize = null)
     {
-        var extra = BuildTaskArguments(task);
+        var extra = BuildTaskArguments(task, resize);
         return string.IsNullOrWhiteSpace(baseArguments) ? extra : $"{baseArguments.TrimEnd()} {extra}";
     }
 
     /// <summary>
-    /// config.py of the project installed in <paramref name="installDirectory"/>: a git clone has it at
-    /// <c>src/config.py</c>, a pyappify package under <c>data/apps/&lt;name&gt;/working/src/config.py</c>.
+    /// config.py of the project installed in <paramref name="installDirectory"/>. Projects keep it at the
+    /// root (<c>main.py</c> does <c>from config import config</c>) or in <c>src/</c>; a pyappify package
+    /// has the project under <c>data/apps/&lt;name&gt;/working</c>. Only a file with <c>onetime_tasks</c> counts.
     /// </summary>
     public static string? FindConfigFile(string installDirectory)
     {
         if (string.IsNullOrWhiteSpace(installDirectory) || !Directory.Exists(installDirectory))
             return null;
 
-        var direct = Path.Combine(installDirectory, "src", "config.py");
-        if (File.Exists(direct))
-            return direct;
+        var roots = new List<string> { installDirectory };
+        if (PyAppifyUpdateService.FindApp(installDirectory) is { } app)
+            roots.Add(app.WorkingDir);
 
-        var app = PyAppifyUpdateService.FindApp(installDirectory);
-        if (app is not null)
+        foreach (var root in roots)
         {
-            var packaged = Path.Combine(app.WorkingDir, "src", "config.py");
-            if (File.Exists(packaged))
-                return packaged;
+            foreach (var candidate in new[] { Path.Combine(root, "config.py"), Path.Combine(root, "src", "config.py") })
+            {
+                if (File.Exists(candidate) && HasOnetimeTasks(candidate))
+                    return candidate;
+            }
         }
 
         return null;
+    }
+
+    private static bool HasOnetimeTasks(string path)
+    {
+        try
+        {
+            return OnetimeTasksKey().IsMatch(File.ReadAllText(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>One-time tasks of the project in <paramref name="installDirectory"/>; empty when it is not an ok-script project.</summary>

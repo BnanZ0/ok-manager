@@ -16,6 +16,7 @@ public sealed class ChildSessionPipeHost : IDisposable
     private readonly LogHubService _logs;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<ScriptRunResult>> _pendingRuns = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, RunCapture> _captures = new(StringComparer.OrdinalIgnoreCase);
 
     private NamedPipeServerStream? _server;
     private StreamReader? _reader;
@@ -98,7 +99,8 @@ public sealed class ChildSessionPipeHost : IDisposable
         string executablePath,
         string arguments,
         string workingDirectory,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        RunCapture? capture = null)
     {
         if (!IsAgentConnected)
         {
@@ -113,6 +115,15 @@ public sealed class ChildSessionPipeHost : IDisposable
 
         try
         {
+            if (capture is not null)
+            {
+                // The agent captures inside the child session and saves the files where the host can read them.
+                _captures[manifest.Id] = capture;
+                var scriptId = manifest.Id;
+                capture.CaptureNow = () => _ = SendAsync(new AgentMessage { Type = AgentMessageType.CaptureNow, ScriptId = scriptId }, CancellationToken.None)
+                    .ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            }
+
             await SendAsync(new AgentMessage
             {
                 Type = AgentMessageType.StartScript,
@@ -120,7 +131,11 @@ public sealed class ChildSessionPipeHost : IDisposable
                 Executable = executablePath,
                 Arguments = arguments,
                 WorkingDirectory = workingDirectory,
-                RequiresAdmin = manifest.RequiresAdmin
+                RequiresAdmin = manifest.RequiresAdmin,
+                CaptureDirectory = capture?.FramesDirectory,
+                CaptureIntervalMs = capture is null ? 0 : (int)capture.Interval.TotalMilliseconds,
+                GameProcess = capture?.GameWindow?.Process,
+                GameTitle = capture?.GameWindow?.Title
             }, cancellationToken).ConfigureAwait(false);
 
             using var reg = cancellationToken.Register(() =>
@@ -134,6 +149,11 @@ public sealed class ChildSessionPipeHost : IDisposable
         {
             _pendingRuns.TryRemove(manifest.Id, out _);
             return new ScriptRunResult(manifest.Id, -1, false, ex.Message);
+        }
+        finally
+        {
+            if (capture is not null && _captures.TryRemove(manifest.Id, out var removed))
+                removed.CaptureNow = null;
         }
     }
 
@@ -280,6 +300,23 @@ public sealed class ChildSessionPipeHost : IDisposable
                         msg.ExitCode,
                         msg.WasCancelled,
                         msg.Message));
+                }
+                break;
+
+            case AgentMessageType.Frame:
+                if (!string.IsNullOrWhiteSpace(msg.ScriptId) &&
+                    _captures.TryGetValue(msg.ScriptId, out var capture) &&
+                    !string.IsNullOrWhiteSpace(msg.FrameFile) && !string.IsNullOrWhiteSpace(msg.FrameKind))
+                {
+                    capture.OnFrame?.Invoke(new RunFrame(
+                        msg.FrameSequence,
+                        msg.FrameTime ?? DateTimeOffset.Now,
+                        msg.FrameKind,
+                        msg.FrameFile,
+                        msg.FrameWidth,
+                        msg.FrameHeight,
+                        msg.FrameChange,
+                        msg.FrameTitle));
                 }
                 break;
 

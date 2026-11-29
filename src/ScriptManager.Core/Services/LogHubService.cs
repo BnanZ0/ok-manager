@@ -1,10 +1,11 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.RegularExpressions;
 using ScriptManager.Core.Models;
 
 namespace ScriptManager.Core.Services;
 
-public sealed class LogHubService : IDisposable
+public sealed partial class LogHubService : IDisposable
 {
     private readonly AppPaths _paths;
     private readonly ConcurrentDictionary<string, object> _fileLocks = new(StringComparer.OrdinalIgnoreCase);
@@ -23,7 +24,7 @@ public sealed class LogHubService : IDisposable
         if (_disposed) return;
 
         var safeScriptId = string.IsNullOrWhiteSpace(scriptId) ? "system" : scriptId.Trim();
-        var entry = new LogEntry(DateTimeOffset.UtcNow, safeScriptId, level, source, message);
+        var entry = new LogEntry(DateTimeOffset.UtcNow, safeScriptId, level, source, StripAnsi(message));
 
         PersistEntry(entry);
         EntryLogged?.Invoke(entry);
@@ -40,7 +41,9 @@ public sealed class LogHubService : IDisposable
 
     public string GetLogFilePath(string scriptId, DateTimeOffset? date = null)
     {
-        var day = (date ?? DateTimeOffset.Now).ToString("yyyyMMdd");
+        // Files are per local day. Entries carry UTC timestamps, so convert before taking the date,
+        // or writing (UTC) and reading (local) pick different files around midnight.
+        var day = (date ?? DateTimeOffset.Now).ToLocalTime().ToString("yyyyMMdd");
         var sanitized = SanitizeFileName(string.IsNullOrWhiteSpace(scriptId) ? "system" : scriptId);
         return Path.Combine(_paths.LogsDirectory, $"{sanitized}-{day}.log");
     }
@@ -62,6 +65,16 @@ public sealed class LogHubService : IDisposable
             // Logging persistence failures must never crash script execution.
         }
     }
+
+    /// <summary>
+    /// Removes ANSI terminal escape sequences (colours, cursor moves) that console programs such as
+    /// 三月七小助手 write even when their output is redirected.
+    /// </summary>
+    public static string StripAnsi(string text)
+        => string.IsNullOrEmpty(text) || text.IndexOf('\u001b') < 0 ? text : AnsiEscape().Replace(text, string.Empty);
+
+    [GeneratedRegex(@"\u001b\[[0-9;?]*[ -/]*[@-~]")]
+    private static partial Regex AnsiEscape();
 
     private static string SanitizeFileName(string name)
     {

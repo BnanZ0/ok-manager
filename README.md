@@ -1,11 +1,12 @@
 # OK-Manager
 
-基于 **C# (.NET 10, x64) + Avalonia UI 12 (MVVM / Fluent2)** 构建的 Windows 自动化脚本管理工具，支持统一安装、更新与运行各类自动化脚本（如 OK-WW、MAA），并可在**主桌面**或隔离的 **Windows 子会话（Child Session）** 中执行。
+基于 **C# (.NET 10, x64) + Avalonia UI 12 (MVVM / Fluent2)** 构建的 Windows 自动化脚本管理工具，支持统一安装、更新与运行各类自动化脚本（如 OK-WW、MAA、三月七小助手），并可在**主桌面**或隔离的 **Windows 子会话（Child Session）** 中执行。
 
 ## 核心特性
 
-- **声明式脚本配置（`scripts/*.json`）**：通过 JSON 配置脚本仓库来源（GitHub Releases 或直链）、资源匹配规则（`.zip` / `.7z` / `.exe` / `.msi`）、安装目录、启动参数、管理员权限及子会话支持情况；内置 `MAA` 与 `OK-WW` 示例配置。
+- **声明式脚本配置（`scripts/*.json`）**：通过 JSON 配置脚本仓库来源（GitHub Releases 或直链）、资源匹配规则（`.zip` / `.7z` / `.exe` / `.msi`）、安装目录、启动参数、管理员权限及子会话支持情况；内置 `MAA`、`OK-WW` 与 `三月七小助手` 配置；仅 ok-script 项目（`"isOkScript": true`）可从本地 Git Clone 源码添加，`queueExecutable` / `queueArguments` 可为队列指定单独的命令行程序。
 - **安装与更新管理**：对接 GitHub Releases API 自动检测最新版本，支持带进度的流式下载、`.zip`/`.7z` 自动解压（支持防路径穿越与单层目录展平）以及 Inno Setup / NSIS / MSI 静默安装。
+- **运行报告**：运行时按设置的间隔截取项目自身窗口（无界面运行时跳过）与 `gameWindow` 指定的游戏窗口（主桌面由 OK-Manager 截取，子会话由代理在会话内截取），检测画面长时间无变化、日志长时间无输出与报错，结束后在 `logs/reports/<项目>-<时间>/report.html` 生成报告；平稳时段的截图会被精简，卡住与报错前后的截图全部保留，每个项目保留最近 20 份。
 - **执行引擎与任务队列**：支持单脚本运行与顺序队列执行，内置实时日志流与按天本地日志持久化；所有子进程均绑定 Windows Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`），停止时彻底清理整个进程树。
 - **Windows 子会话隔离运行**：
   - 一键检测并修复 Windows 64 位、子会话功能（`WTSEnableChildSessions`）及系统服务（`TermService`、`Schedule`）。
@@ -17,7 +18,7 @@
 
 ```text
 ScriptManager.sln
-├── scripts/                    # 声明式脚本清单（maa.json, ok-ww.json）
+├── scripts/                    # 声明式脚本清单（maa.json, okww.json, m7a.json）
 ├── src/
 │   ├── ScriptManager.Core/     # 模型、配置加载、GitHub 更新、安装器、运行器与命名管道协议
 │   ├── ScriptManager.Win32/    # Job Object、WTS 子会话检测修复、回环 RDP 宿主、子会话启动器

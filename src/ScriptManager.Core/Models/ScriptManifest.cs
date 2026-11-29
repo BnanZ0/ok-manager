@@ -112,6 +112,32 @@ public sealed class ScriptManifest
     /// <summary>Optional working directory relative to InstallDirectory (or absolute).</summary>
     public string? WorkingDirectory { get; set; }
 
+    /// <summary>
+    /// Optional program the queue runs instead of <see cref="Executable"/> (relative to InstallDirectory or
+    /// absolute), for projects whose GUI and unattended command line are separate programs.
+    /// </summary>
+    public string? QueueExecutable { get; set; }
+
+    /// <summary>Arguments for the queue run; when null the queue uses <see cref="Arguments"/>.</summary>
+    public string? QueueArguments { get; set; }
+
+    /// <summary>
+    /// The game window to screenshot for run reports, e.g. { "process": "StarRail.exe" }. Null when the
+    /// game has no fixed window (only the project's own window is captured then).
+    /// </summary>
+    public GameWindowSpec? GameWindow { get; set; }
+
+    /// <summary>
+    /// Encoding of the program's console output, e.g. "utf-8". Leave empty to use the system code page.
+    /// </summary>
+    public string? OutputEncoding { get; set; }
+
+    /// <summary>
+    /// The project is built on ok-script. Only these projects can be added from a local git clone of
+    /// their source (they share ok-script's pyappify.yml / main.py / requirements.txt layout).
+    /// </summary>
+    public bool IsOkScript { get; set; }
+
     public bool RequiresAdmin { get; set; }
     public bool SupportsChildSession { get; set; }
     public ExecutionSessionMode DefaultSessionMode { get; set; } = ExecutionSessionMode.MainDesktop;

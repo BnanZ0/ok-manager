@@ -14,15 +14,20 @@ public partial class ScriptsViewModel : ViewModelBase
     private readonly StateStoreService _stateStore;
     private readonly AppState _appState;
 
-    public ScriptsViewModel(AppPaths paths, ManifestService manifestService, StateStoreService stateStore, AppState appState)
+    public ScriptsViewModel(AppPaths paths, ManifestService manifestService, StateStoreService stateStore, AppState appState, QueueViewModel queue)
     {
         _paths = paths;
         _manifestService = manifestService;
         _stateStore = stateStore;
         _appState = appState;
+        Queue = queue;
+        Scripts.CollectionChanged += (_, _) => UpdateQueueCount();
 
         ReloadManifests();
     }
+
+    /// <summary>The run queue, shown as a panel on the project page.</summary>
+    public QueueViewModel Queue { get; }
 
     private readonly Dictionary<string, ScriptManifest> _catalog = new(StringComparer.OrdinalIgnoreCase);
 
@@ -89,10 +94,8 @@ public partial class ScriptsViewModel : ViewModelBase
     public Func<ScriptItemViewModel, Task<InstallResult>>? InstallOrUpdateHandler { get; set; }
     public Func<ScriptItemViewModel, Task>? StartScriptHandler { get; set; }
     public Func<ScriptItemViewModel, Task>? StopScriptHandler { get; set; }
-    public Action<ScriptItemViewModel>? EnqueueScriptHandler { get; set; }
     public Action<ScriptItemViewModel>? OpenLogsHandler { get; set; }
 
-    [RelayCommand]
     public void ReloadManifests()
     {
         Scripts.Clear();
@@ -123,6 +126,11 @@ public partial class ScriptsViewModel : ViewModelBase
         UpdateBanner(result.Errors.Count);
     }
 
+    /// <summary>Projects whose queue dropdown is set to run, in card order.</summary>
+    public IReadOnlyList<ScriptItemViewModel> QueuedScripts => Scripts.Where(s => s.IsInQueue).ToList();
+
+    private void UpdateQueueCount() => Queue.QueuedCount = Scripts.Count(s => s.IsInQueue);
+
     private ScriptItemViewModel CreateItem(ScriptManifest catalogManifest)
     {
         _appState.Scripts.TryGetValue(catalogManifest.Id, out var savedState);
@@ -135,9 +143,18 @@ public partial class ScriptsViewModel : ViewModelBase
     {
         item.PropertyChanged += async (_, e) =>
         {
-            if (e.PropertyName == nameof(ScriptItemViewModel.SelectedSessionModeOption))
+            switch (e.PropertyName)
             {
-                await SaveScriptStateAsync(item);
+                case nameof(ScriptItemViewModel.SelectedSessionModeOption):
+                    await SaveScriptStateAsync(item);
+                    break;
+                case nameof(ScriptItemViewModel.SelectedQueueTaskOption):
+                    UpdateQueueCount();
+                    if (!item.IsRefreshingQueueOptions) await SaveScriptStateAsync(item);
+                    break;
+                case nameof(ScriptItemViewModel.SelectedResolutionOption):
+                    await SaveScriptStateAsync(item);
+                    break;
             }
         };
         return item;
@@ -205,10 +222,12 @@ public partial class ScriptsViewModel : ViewModelBase
         SourceOptions.Clear();
         foreach (var source in project.Manifest.GetDownloadSources())
         {
-            SourceOptions.Add(new SourceOptionViewModel(source.Type, source));
+            SourceOptions.Add(new SourceOptionViewModel(source.Type, source, project.Manifest.IsOkScript));
         }
         SourceOptions.Add(new SourceOptionViewModel(DownloadSourceType.Local, null));
-        SourceOptions.Add(new SourceOptionViewModel(DownloadSourceType.GitCheckout, null));
+        // Installing from source only works for ok-script projects (pyappify.yml / main.py / requirements.txt).
+        if (project.Manifest.IsOkScript)
+            SourceOptions.Add(new SourceOptionViewModel(DownloadSourceType.GitCheckout, null));
 
         SourceError = string.Empty;
         SelectedProject = project;
@@ -231,6 +250,7 @@ public partial class ScriptsViewModel : ViewModelBase
 
         if (option.Type == DownloadSourceType.GitCheckout)
         {
+            if (!project.Manifest.IsOkScript) return;
             if (PickFolderHandler is null) return;
             var repoFolder = await PickFolderHandler($"选择 {project.Name} 的 git 仓库文件夹");
             if (string.IsNullOrWhiteSpace(repoFolder)) return;
@@ -503,15 +523,6 @@ public partial class ScriptsViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void EnqueueScript(ScriptItemViewModel? item)
-    {
-        if (item is not null)
-        {
-            EnqueueScriptHandler?.Invoke(item);
-        }
-    }
-
-    [RelayCommand]
     private void ViewLogs(ScriptItemViewModel? item)
     {
         if (item is not null)
@@ -520,30 +531,27 @@ public partial class ScriptsViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand]
-    private void OpenInstallFolder(ScriptItemViewModel? item)
+    /// <summary>Remembers the report of the project's latest run (shown by its 运行报告 button).</summary>
+    public async Task RecordReportAsync(ScriptItemViewModel item, string? reportPath)
     {
-        if (item is null) return;
-        var dir = item.InstallDirectory;
-        Directory.CreateDirectory(dir);
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = "explorer.exe",
-            Arguments = $"\"{dir}\"",
-            UseShellExecute = true
-        });
+        if (string.IsNullOrWhiteSpace(reportPath)) return;
+        item.LastReportPath = reportPath;
+        GetOrCreateState(item.Id).LastReportPath = reportPath;
+        await _stateStore.SaveAsync(_appState);
     }
 
     [RelayCommand]
-    private void OpenManifestsFolder()
+    private void OpenReport(ScriptItemViewModel? item)
     {
-        Directory.CreateDirectory(_paths.ScriptsDirectory);
-        Process.Start(new ProcessStartInfo
+        if (item?.LastReportPath is not { } path || !File.Exists(path)) return;
+        try
         {
-            FileName = "explorer.exe",
-            Arguments = $"\"{_paths.ScriptsDirectory}\"",
-            UseShellExecute = true
-        });
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            item.StatusMessage = $"无法打开运行报告: {ex.Message}";
+        }
     }
 
     public async Task SaveScriptStateAsync(ScriptItemViewModel item)
@@ -553,6 +561,8 @@ public partial class ScriptsViewModel : ViewModelBase
         state.InstalledAtUtc = DateTimeOffset.UtcNow;
         state.InstalledAssetName = item.LatestRelease?.AssetName;
         state.PreferredSessionMode = item.SelectedSessionMode;
+        state.QueueTask = item.QueueTaskStateValue;
+        state.QueueResize = item.QueueResizeStateValue;
 
         await _stateStore.SaveAsync(_appState);
     }

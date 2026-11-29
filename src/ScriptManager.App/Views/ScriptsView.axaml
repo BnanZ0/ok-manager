@@ -1,11 +1,12 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ScriptManager.App.ViewModels"
+             xmlns:views="using:ScriptManager.App.Views"
              x:Class="ScriptManager.App.Views.ScriptsView"
              x:DataType="vm:ScriptsViewModel">
 
     <Grid>
-        <DockPanel LastChildFill="True">
+        <DockPanel LastChildFill="True" Margin="24,20">
             <!-- 顶部栏 -->
             <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
                 <StackPanel Spacing="4">
@@ -21,12 +22,14 @@
                             Command="{Binding CheckAllUpdatesCommand}"
                             IsVisible="{Binding HasProjects}"
                             IsEnabled="{Binding !IsBusyAll}" />
-                    <Button Content="重载配置"
-                            Command="{Binding ReloadManifestsCommand}" />
-                    <Button Content="配置目录"
-                            Command="{Binding OpenManifestsFolderCommand}" />
                 </StackPanel>
             </Grid>
+
+            <!-- 执行队列面板 -->
+            <views:QueueView DockPanel.Dock="Bottom"
+                             DataContext="{Binding Queue}"
+                             IsVisible="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).HasProjects}"
+                             Margin="0,12,0,0" />
 
             <!-- 配置加载警告 -->
             <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding LoadWarnings}" Margin="0,0,0,10">
@@ -59,7 +62,10 @@
                 <ItemsControl ItemsSource="{Binding Scripts}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:ScriptItemViewModel">
-                            <Border Classes="card" Margin="0,0,0,12">
+                            <Panel Margin="0,0,0,12">
+                            <Border Classes="card project"
+                                    Classes.queued="{Binding IsQueueWaiting}"
+                                    Classes.executing="{Binding IsRunning}">
                                 <StackPanel Spacing="12">
                                     <!-- 标题、标签与会话模式 -->
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
@@ -68,6 +74,9 @@
                                                 <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                                                 <Border Classes="badge" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding StatusBadgeText}" FontSize="11" FontWeight="SemiBold" />
+                                                </Border>
+                                                <Border Classes="badge queue-badge" VerticalAlignment="Center" IsVisible="{Binding IsInQueue}">
+                                                    <TextBlock Text="{Binding QueueBadgeText}" FontSize="11" FontWeight="SemiBold" />
                                                 </Border>
                                                 <Border Classes="badge" VerticalAlignment="Center" IsVisible="{Binding SupportsChildSession}">
                                                     <TextBlock Text="支持子会话" FontSize="11" />
@@ -79,12 +88,22 @@
                                             <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap" />
                                         </StackPanel>
 
-                                        <ComboBox Grid.Column="1"
-                                                  Width="136"
-                                                  VerticalAlignment="Top"
-                                                  ItemsSource="{Binding AvailableSessionModes}"
-                                                  SelectedItem="{Binding SelectedSessionModeOption}"
-                                                  ToolTip.Tip="选择运行会话模式" />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+                                            <ComboBox MinWidth="150"
+                                                      MaxWidth="240"
+                                                      ItemsSource="{Binding QueueTaskOptions}"
+                                                      SelectedItem="{Binding SelectedQueueTaskOption}"
+                                                      ToolTip.Tip="队列中执行的任务；「不执行」表示不加入队列" />
+                                            <ComboBox Width="140"
+                                                      IsVisible="{Binding ShowResolution}"
+                                                      ItemsSource="{Binding ResolutionOptions}"
+                                                      SelectedItem="{Binding SelectedResolutionOption}"
+                                                      ToolTip.Tip="执行任务前调整游戏分辨率" />
+                                            <ComboBox Width="110"
+                                                      ItemsSource="{Binding AvailableSessionModes}"
+                                                      SelectedItem="{Binding SelectedSessionModeOption}"
+                                                      ToolTip.Tip="选择运行会话模式" />
+                                        </StackPanel>
                                     </Grid>
 
                                     <!-- 版本、来源与状态 -->
@@ -108,6 +127,9 @@
                                                  Value="{Binding ProgressPercent}"
                                                  IsVisible="{Binding IsBusy}"
                                                  Height="5" />
+                                    <ProgressBar IsIndeterminate="True"
+                                                 IsVisible="{Binding IsRunning}"
+                                                 Height="4" />
 
                                     <!-- 操作按钮 -->
                                     <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
@@ -130,20 +152,14 @@
                                                 Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).CheckUpdateCommand}"
                                                 CommandParameter="{Binding}"
                                                 IsEnabled="{Binding !IsBusy}" />
-                                        <ComboBox MinWidth="160"
-                                                  IsVisible="{Binding HasOneTimeTasks}"
-                                                  ItemsSource="{Binding OneTimeTasks}"
-                                                  SelectedItem="{Binding SelectedOneTimeTask}"
-                                                  ToolTip.Tip="加入队列时运行的任务（以控制台模式运行，完成后退出）" />
-                                        <Button Content="+ 加入队列"
-                                                Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).EnqueueScriptCommand}"
-                                                CommandParameter="{Binding}" />
                                         <Button Content="查看日志"
                                                 Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).ViewLogsCommand}"
                                                 CommandParameter="{Binding}" />
-                                        <Button Content="打开目录"
-                                                Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).OpenInstallFolderCommand}"
-                                                CommandParameter="{Binding}" />
+                                        <Button Content="运行报告"
+                                                ToolTip.Tip="打开最近一次运行的报告：定时截图，重点标出卡住与报错"
+                                                Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).OpenReportCommand}"
+                                                CommandParameter="{Binding}"
+                                                IsEnabled="{Binding HasReport}" />
                                         <Button Content="卸载"
                                                 ToolTip.Tip="删除已安装的文件并从列表中移除"
                                                 Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).UninstallProjectCommand}"
@@ -152,6 +168,9 @@
                                     </WrapPanel>
                                 </StackPanel>
                             </Border>
+                            <!-- 执行中：呼吸光边框 -->
+                            <Border Classes="run-glow" IsVisible="{Binding IsRunning}" IsHitTestVisible="False" />
+                            </Panel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -159,7 +178,7 @@
         </DockPanel>
 
         <!-- 添加项目 / 设置 CDK 弹层 -->
-        <Border IsVisible="{Binding IsAddProjectOpen}" Background="#66000000" Margin="-24,-20">
+        <Border IsVisible="{Binding IsAddProjectOpen}" Background="#66000000">
             <Border Classes="card"
                     Width="560"
                     MaxHeight="520"

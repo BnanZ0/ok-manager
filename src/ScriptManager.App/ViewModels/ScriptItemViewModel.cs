@@ -4,6 +4,31 @@ using ScriptManager.Core.Services;
 
 namespace ScriptManager.App.ViewModels;
 
+/// <summary>
+/// An entry of a project's queue dropdown: not in the queue, start the project normally (Task null),
+/// or run one ok-script one-time task.
+/// </summary>
+public sealed record QueueTaskOption(bool InQueue, OkScriptTask? Task, string Label)
+{
+    public static readonly QueueTaskOption NotQueued = new(false, null, "不执行");
+    public static readonly QueueTaskOption RunProject = new(true, null, "执行");
+
+    /// <summary>Value saved in <see cref="InstalledScriptState.QueueTask"/>.</summary>
+    public string? StateValue => !InQueue ? null : Task?.ClassName ?? string.Empty;
+
+    public override string ToString() => Label;
+}
+
+/// <summary>An entry of the queue resolution dropdown; Resolution null = do not resize.</summary>
+public sealed record ResolutionOption(GameResolution? Resolution, string Label)
+{
+    public static readonly ResolutionOption NoResize = new(null, "不调整分辨率");
+
+    public static ResolutionOption For(GameResolution resolution) => new(resolution, resolution.ToString());
+
+    public override string ToString() => Label;
+}
+
 public sealed record SessionModeOption(ExecutionSessionMode Mode, string Label)
 {
     public override string ToString() => Label;
@@ -35,6 +60,19 @@ public partial class ScriptItemViewModel : ViewModelBase
         _selectedSessionModeOption = initialMode == ExecutionSessionMode.ChildSession && manifest.SupportsChildSession
             ? ChildSessionOption
             : MainDesktopOption;
+
+        _savedQueueTask = state?.QueueTask;
+        _lastReportPath = state?.LastReportPath is { } report && File.Exists(report) ? report : null;
+        var options = new List<ResolutionOption> { ResolutionOption.NoResize };
+        options.AddRange(GameResolution.Presets.Select(ResolutionOption.For));
+        GameResolution? savedResize = null;
+        if (GameResolution.TryParse(state?.QueueResize, out var parsed) && parsed is not null)
+        {
+            savedResize = parsed;
+            if (!GameResolution.Presets.Contains(parsed)) options.Add(ResolutionOption.For(parsed));
+        }
+        ResolutionOptions = options;
+        _selectedResolutionOption = options.First(o => o.Resolution == savedResize);
 
         RefreshInstallStatus();
     }
@@ -96,6 +134,7 @@ public partial class ScriptItemViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(IsRunning))]
+    [NotifyPropertyChangedFor(nameof(IsQueueWaiting))]
     [NotifyPropertyChangedFor(nameof(CanStart))]
     [NotifyPropertyChangedFor(nameof(CanStop))]
     [NotifyPropertyChangedFor(nameof(CanRemove))]
@@ -104,6 +143,13 @@ public partial class ScriptItemViewModel : ViewModelBase
 
     [ObservableProperty]
     private double _progressPercent;
+
+    /// <summary>report.html of the latest run; null until a run wrote one.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasReport))]
+    private string? _lastReportPath;
+
+    public bool HasReport => LastReportPath is not null;
 
     [ObservableProperty]
     private string _statusMessage = "就绪";
@@ -154,23 +200,109 @@ public partial class ScriptItemViewModel : ViewModelBase
     }
 
     /// <summary>One-time tasks from the ok-script project's config.py; empty for other projects.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOneTimeTasks))]
-    private IReadOnlyList<OkScriptTask> _oneTimeTasks = Array.Empty<OkScriptTask>();
-
-    /// <summary>Task the queue runs with <c>-t</c>; defaults to the first one.</summary>
-    [ObservableProperty]
-    private OkScriptTask? _selectedOneTimeTask;
+    public IReadOnlyList<OkScriptTask> OneTimeTasks { get; private set; } = Array.Empty<OkScriptTask>();
 
     public bool HasOneTimeTasks => OneTimeTasks.Count > 0;
 
+    // ---- Queue: what the queue runs for this project, chosen in the card's dropdowns ----
+
+    /// <summary>Saved choice (see <see cref="InstalledScriptState.QueueTask"/>), kept while its task is not listed yet.</summary>
+    private string? _savedQueueTask;
+
+    /// <summary>True while the dropdown options are rebuilt, so the rebuild is not saved as a user choice.</summary>
+    public bool IsRefreshingQueueOptions { get; private set; }
+
+    [ObservableProperty]
+    private IReadOnlyList<QueueTaskOption> _queueTaskOptions = new[] { QueueTaskOption.NotQueued };
+
+    private QueueTaskOption _selectedQueueTaskOption = QueueTaskOption.NotQueued;
+
+    /// <summary>The queue dropdown's choice. Null writes (the ComboBox clearing while its list changes) are ignored.</summary>
+    public QueueTaskOption? SelectedQueueTaskOption
+    {
+        get => _selectedQueueTaskOption;
+        set
+        {
+            if (value is null || Equals(value, _selectedQueueTaskOption)) return;
+            // Record the choice before PropertyChanged fires: its handler saves the state.
+            if (!IsRefreshingQueueOptions)
+            {
+                _savedQueueTask = value.StateValue;
+                QueueStatus = null;
+            }
+            SetProperty(ref _selectedQueueTaskOption, value);
+            OnPropertyChanged(nameof(IsInQueue));
+            OnPropertyChanged(nameof(IsNotInQueue));
+            OnPropertyChanged(nameof(ShowResolution));
+            OnPropertyChanged(nameof(IsQueueWaiting));
+            OnPropertyChanged(nameof(QueueBadgeText));
+        }
+    }
+
+    public IReadOnlyList<ResolutionOption> ResolutionOptions { get; }
+
+    private ResolutionOption _selectedResolutionOption;
+
+    public ResolutionOption? SelectedResolutionOption
+    {
+        get => _selectedResolutionOption;
+        set
+        {
+            if (value is not null) SetProperty(ref _selectedResolutionOption, value);
+        }
+    }
+
+    public bool IsInQueue => _selectedQueueTaskOption.InQueue;
+    public bool IsNotInQueue => !IsInQueue;
+    public OkScriptTask? QueueTask => _selectedQueueTaskOption.Task;
+    public GameResolution? QueueResize => QueueTask is null ? null : _selectedResolutionOption.Resolution;
+    public bool ShowResolution => QueueTask is not null;
+
+    /// <summary>Value saved in <see cref="InstalledScriptState.QueueTask"/>.</summary>
+    public string? QueueTaskStateValue => _savedQueueTask;
+    public string? QueueResizeStateValue => _selectedResolutionOption.Resolution?.ToString();
+
+    /// <summary>Result of this project in the current/last queue run; null = not run yet.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(QueueBadgeText))]
+    [NotifyPropertyChangedFor(nameof(IsQueueWaiting))]
+    private QueueItemStatus? _queueStatus;
+
+    /// <summary>In the queue and not running: drawn with the "queued" card style.</summary>
+    public bool IsQueueWaiting => IsInQueue && !IsRunning;
+
+    public string QueueBadgeText => QueueStatus switch
+    {
+        QueueItemStatus.Running => "队列执行中",
+        QueueItemStatus.Succeeded => "队列已完成",
+        QueueItemStatus.Failed => "队列执行失败",
+        QueueItemStatus.Cancelled => "队列已取消",
+        _ => "已加入队列"
+    };
+
     public void RefreshOneTimeTasks()
     {
-        var tasks = IsInstalled ? OkScriptTaskService.LoadTasks(InstallDirectory) : Array.Empty<OkScriptTask>();
-        var previous = SelectedOneTimeTask;
-        OneTimeTasks = tasks;
-        SelectedOneTimeTask = tasks.FirstOrDefault(t => previous is not null && t.ClassName == previous.ClassName && t.Module == previous.Module)
-                              ?? tasks.FirstOrDefault();
+        OneTimeTasks = IsInstalled ? OkScriptTaskService.LoadTasks(InstallDirectory) : Array.Empty<OkScriptTask>();
+        OnPropertyChanged(nameof(OneTimeTasks));
+        OnPropertyChanged(nameof(HasOneTimeTasks));
+
+        // ok-script projects list their tasks; other projects can only be started normally.
+        var options = new List<QueueTaskOption> { QueueTaskOption.NotQueued };
+        if (HasOneTimeTasks)
+            options.AddRange(OneTimeTasks.Select(t => new QueueTaskOption(true, t, t.ClassName)));
+        else
+            options.Add(QueueTaskOption.RunProject);
+
+        IsRefreshingQueueOptions = true;
+        try
+        {
+            QueueTaskOptions = options;
+            SelectedQueueTaskOption = options.FirstOrDefault(o => o.StateValue == _savedQueueTask) ?? QueueTaskOption.NotQueued;
+        }
+        finally
+        {
+            IsRefreshingQueueOptions = false;
+        }
     }
 
     public static string NormalizeVersion(string? version)

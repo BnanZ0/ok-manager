@@ -38,7 +38,8 @@ public sealed class ChildSessionScriptRunner : IScriptSessionRunner
     public async Task<ScriptRunResult> RunAsync(
         ScriptManifest manifest,
         string? argumentsOverride = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        RunCapture? capture = null)
     {
         var exePath = _paths.ResolveExecutablePath(manifest);
         if (!File.Exists(exePath))
@@ -66,7 +67,7 @@ public sealed class ChildSessionScriptRunner : IScriptSessionRunner
         var args = argumentsOverride ?? manifest.Arguments ?? string.Empty;
         _logs.LogInfo(manifest.Id, $"已派发至子会话代理执行: \"{exePath}\" {args}", "子会话运行器");
 
-        return await _pipeHost.RunScriptAsync(manifest, exePath, args, workingDir, cancellationToken)
+        return await _pipeHost.RunScriptAsync(manifest, exePath, args, workingDir, cancellationToken, capture)
             .ConfigureAwait(false);
     }
 
