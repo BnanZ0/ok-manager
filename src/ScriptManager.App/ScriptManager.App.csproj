@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <Content Include="..\..\scripts\*.json" Link="scripts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\scripts\icons\*.*" Link="scripts\icons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

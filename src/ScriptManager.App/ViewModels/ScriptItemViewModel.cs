@@ -1,4 +1,6 @@
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using ScriptManager.App.Services;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
 
@@ -79,6 +81,15 @@ public partial class ScriptItemViewModel : ViewModelBase
 
     public string Id => Manifest.Id;
     public string Name => Manifest.Name;
+    public Bitmap? Icon => ProjectIcons.Load(Manifest.IconPath);
+    public bool HasIcon => Icon is not null;
+
+    /// <summary>Version shown after the title: the installed one, with the newer release when there is one.</summary>
+    public string TitleVersion => !IsInstalled
+        ? string.Empty
+        : HasUpdate && LatestRelease is not null
+            ? $"{InstalledVersion ?? "本地"} → {LatestRelease.TagName}"
+            : InstalledVersion ?? string.Empty;
     public string Description => Manifest.Description;
     public string Category => Manifest.Category;
     public string SourceSummary => IsLocal
@@ -116,12 +127,16 @@ public partial class ScriptItemViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(VersionDisplay))]
     [NotifyPropertyChangedFor(nameof(HasUpdate))]
     [NotifyPropertyChangedFor(nameof(InstallButtonText))]
+    [NotifyPropertyChangedFor(nameof(ShowInstallButton))]
+    [NotifyPropertyChangedFor(nameof(TitleVersion))]
     private string? _installedVersion;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VersionDisplay))]
     [NotifyPropertyChangedFor(nameof(HasUpdate))]
     [NotifyPropertyChangedFor(nameof(InstallButtonText))]
+    [NotifyPropertyChangedFor(nameof(ShowInstallButton))]
+    [NotifyPropertyChangedFor(nameof(TitleVersion))]
     private ReleaseInfo? _latestRelease;
 
     [ObservableProperty]
@@ -129,6 +144,9 @@ public partial class ScriptItemViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(InstallButtonText))]
     [NotifyPropertyChangedFor(nameof(StatusBadgeText))]
     [NotifyPropertyChangedFor(nameof(VersionDisplay))]
+    [NotifyPropertyChangedFor(nameof(ShowInstallButton))]
+    [NotifyPropertyChangedFor(nameof(ShowStatusBadge))]
+    [NotifyPropertyChangedFor(nameof(TitleVersion))]
     private bool _isInstalled;
 
     [ObservableProperty]
@@ -139,6 +157,7 @@ public partial class ScriptItemViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(CanStop))]
     [NotifyPropertyChangedFor(nameof(CanRemove))]
     [NotifyPropertyChangedFor(nameof(StatusBadgeText))]
+    [NotifyPropertyChangedFor(nameof(ShowStatusBadge))]
     private ScriptRunState _runState = ScriptRunState.Idle;
 
     [ObservableProperty]
@@ -181,6 +200,16 @@ public partial class ScriptItemViewModel : ViewModelBase
         : !IsInstalled
             ? "安装"
             : HasUpdate ? "更新" : "重新安装";
+
+    /// <summary>The install button only when there is something to do: install, update or sync dependencies (not reinstall).</summary>
+    public bool ShowInstallButton => CanDownload && !(IsInstalled && !UsesGit && !HasUpdate);
+
+    /// <summary>The status badge is hidden in the plain installed-and-idle state.</summary>
+    public bool ShowStatusBadge => !(IsInstalled && RunState == ScriptRunState.Idle);
+
+    /// <summary>True while the card is being dragged to a new position.</summary>
+    [ObservableProperty]
+    private bool _isDragging;
 
     public string StatusBadgeText => RunState switch
     {

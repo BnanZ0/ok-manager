@@ -1,3 +1,5 @@
+using Avalonia.Media.Imaging;
+using ScriptManager.App.Services;
 using ScriptManager.Core.Models;
 
 namespace ScriptManager.App.ViewModels;
@@ -12,6 +14,8 @@ public sealed class CatalogProjectViewModel
 
     public ScriptManifest Manifest { get; }
     public string Name => Manifest.Name;
+    public Bitmap? Icon => ProjectIcons.Load(Manifest.IconPath);
+    public bool HasIcon => Icon is not null;
     public string Description => Manifest.Description;
     public string SourceSummary => "可选来源: " + string.Join(" / ",
         Manifest.GetDownloadSources().Select(s => SourceOptionViewModel.ShortName(s.Type)).Append("本地安装")

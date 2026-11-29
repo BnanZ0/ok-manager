@@ -3,6 +3,7 @@
   "name": "OK-WW（鸣潮自动化）",
   "description": "鸣潮后台自动化工具，支持在隔离的 Windows 子会话中后台运行。",
   "category": "游戏自动化",
+  "icon": "icons/okww.png",
   "homepageUrl": "https://github.com/ok-oldking/ok-wuthering-waves",
   "sources": [
     {

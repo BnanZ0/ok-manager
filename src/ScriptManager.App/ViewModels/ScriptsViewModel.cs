@@ -94,7 +94,6 @@ public partial class ScriptsViewModel : ViewModelBase
     public Func<ScriptItemViewModel, Task<InstallResult>>? InstallOrUpdateHandler { get; set; }
     public Func<ScriptItemViewModel, Task>? StartScriptHandler { get; set; }
     public Func<ScriptItemViewModel, Task>? StopScriptHandler { get; set; }
-    public Action<ScriptItemViewModel>? OpenLogsHandler { get; set; }
 
     public void ReloadManifests()
     {
@@ -487,15 +486,6 @@ public partial class ScriptsViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task CheckUpdateAsync(ScriptItemViewModel? item)
-    {
-        if (item is not null && CheckUpdateHandler is not null)
-        {
-            await CheckUpdateHandler(item);
-        }
-    }
-
-    [RelayCommand]
     private async Task InstallOrUpdateAsync(ScriptItemViewModel? item)
     {
         if (item is not null && InstallOrUpdateHandler is not null)
@@ -522,13 +512,21 @@ public partial class ScriptsViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand]
-    private void ViewLogs(ScriptItemViewModel? item)
+    /// <summary>Moves a card while it is dragged; <see cref="SaveProjectOrderAsync"/> stores the order when dropped.</summary>
+    public void MoveProject(int from, int to)
     {
-        if (item is not null)
-        {
-            OpenLogsHandler?.Invoke(item);
-        }
+        if (from == to || from < 0 || to < 0 || from >= Scripts.Count || to >= Scripts.Count) return;
+        Scripts.Move(from, to);
+    }
+
+    /// <summary>Saves the card order, which is also the order the queue runs in.</summary>
+    public async Task SaveProjectOrderAsync()
+    {
+        var shown = Scripts.Select(s => s.Id).ToList();
+        // Keep ids whose manifest is missing right now, so they come back if it returns.
+        var hidden = _appState.AddedProjectIds.Where(id => !shown.Contains(id, StringComparer.OrdinalIgnoreCase));
+        _appState.AddedProjectIds = shown.Concat(hidden).ToList();
+        await _stateStore.SaveAsync(_appState);
     }
 
     /// <summary>Remembers the report of the project's latest run (shown by its 运行报告 button).</summary>

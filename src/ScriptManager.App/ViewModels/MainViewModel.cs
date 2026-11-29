@@ -142,12 +142,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusBarText = $"已添加项目「{script.Name}」。";
         };
 
-        ScriptsVm.OpenLogsHandler = script =>
-        {
-            LogsVm.SelectedScriptFilter = script.Id;
-            SelectLogs();
-        };
-
         SettingsVm.IsWorkInProgress = () =>
             QueueVm.IsQueueRunning || ScriptsVm.Scripts.Any(s => s.IsBusy || s.IsRunning);
         SettingsVm.UpdateFound += update =>

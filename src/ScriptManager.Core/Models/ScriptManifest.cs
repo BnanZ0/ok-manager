@@ -88,6 +88,15 @@ public sealed class ScriptManifest
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string Category { get; set; } = "Automation";
+
+    /// <summary>Icon file relative to the manifest's folder, e.g. "icons/m7a.webp" (from the project's Mirror酱 page).</summary>
+    public string? Icon { get; set; }
+
+    /// <summary>Full path of <see cref="Icon"/>; null when there is none.</summary>
+    [JsonIgnore]
+    public string? IconPath => string.IsNullOrWhiteSpace(Icon) || string.IsNullOrWhiteSpace(ManifestPath)
+        ? null
+        : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ManifestPath)!, Icon));
     public string? HomepageUrl { get; set; }
     public DownloadSource Source { get; set; } = new();
 

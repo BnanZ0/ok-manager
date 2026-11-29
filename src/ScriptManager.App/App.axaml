@@ -36,6 +36,23 @@
             <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
         </Style>
 
+        <!-- 拖动调整顺序 -->
+        <Style Selector="Border.card.project.dragging">
+            <!-- Card brushes are translucent; a lifted card must hide the cards it passes over, right away
+                 (no fade from the project card's background transition). -->
+            <Setter Property="Transitions">
+                <Transitions />
+            </Setter>
+            <Setter Property="Background" Value="{DynamicResource SolidBackgroundFillColorTertiaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="BoxShadow" Value="0 10 28 0 #59000000" />
+        </Style>
+        <!-- 项目图标（来自 Mirror酱，保存在 scripts/icons） -->
+        <Style Selector="Border.project-icon">
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="ClipToBounds" Value="True" />
+        </Style>
+
         <!-- 执行中的呼吸光边框 -->
         <Style Selector="Border.run-glow">
             <Setter Property="CornerRadius" Value="10" />
