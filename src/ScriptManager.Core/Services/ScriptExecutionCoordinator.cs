@@ -90,6 +90,7 @@ public sealed class ScriptExecutionCoordinator
             var summary = issues.Count == 0 ? "未发现问题" : $"发现 {issues.Count} 个问题";
             _logs.LogInfo(manifest.Id, $"运行报告（{summary}）: {path}", RunMonitor.LogSource);
             RunMonitor.PruneOldReports(_paths!, manifest.Id, _reportOptions?.Invoke()?.KeepReports ?? 20);
+            RunMonitor.DeleteExpiredReports(_paths!);
             return result with { ReportPath = path };
         }
         catch (Exception ex)

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using ScriptManager.Core.Models;
 
@@ -391,6 +392,32 @@ public sealed partial class RunMonitor : IDisposable
         => Path.Combine(ReportsRoot(paths), $"{scriptId}-{startedAt.ToLocalTime():yyyyMMdd-HHmmss}");
 
     public static string ReportsRoot(AppPaths paths) => Path.Combine(paths.LogsDirectory, "reports");
+
+    /// <summary>How long run reports are kept.</summary>
+    public static readonly TimeSpan MaxReportAge = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Deletes report folders, of every project, started more than <paramref name="maxAge"/> before
+    /// <paramref name="now"/> (default <see cref="MaxReportAge"/>). The start time comes from the folder
+    /// name (&lt;id&gt;-yyyyMMdd-HHmmss, local time), else from the folder's last write time.
+    /// </summary>
+    public static void DeleteExpiredReports(AppPaths paths, DateTime? now = null, TimeSpan? maxAge = null)
+    {
+        var root = ReportsRoot(paths);
+        if (!Directory.Exists(root)) return;
+        var cutoff = (now ?? DateTime.Now) - (maxAge ?? MaxReportAge);
+        foreach (var dir in Directory.EnumerateDirectories(root))
+        {
+            var name = Path.GetFileName(dir);
+            var started = name.Length > 15
+                          && DateTime.TryParseExact(name[^15..], "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture,
+                              DateTimeStyles.AssumeLocal, out var parsed)
+                ? parsed
+                : Directory.GetLastWriteTime(dir);
+            if (started >= cutoff) continue;
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 
     /// <summary>Deletes the oldest report folders of <paramref name="scriptId"/> beyond <paramref name="keep"/>.</summary>
     public static void PruneOldReports(AppPaths paths, string scriptId, int keep)

@@ -46,6 +46,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         Paths = new AppPaths();
         Paths.EnsureDirectoriesExist();
+        var paths = Paths;
+        _ = Task.Run(() => RunMonitor.DeleteExpiredReports(paths)); // also after each run
 
         ManifestService = new ManifestService(Paths);
         StateStore = new StateStoreService(Paths);

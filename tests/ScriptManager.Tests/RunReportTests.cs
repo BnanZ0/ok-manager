@@ -180,6 +180,21 @@ public sealed class RunReportTests : IDisposable
         Assert.Equal(new[] { "demo-20261102-000000", "demo-20261103-000000", "demo2-20261101-000000" }, left);
     }
 
+    [Fact]
+    public void DeleteExpiredReports_RemovesReportsOlderThanSevenDaysOfEveryProject()
+    {
+        var root = RunMonitor.ReportsRoot(_paths);
+        foreach (var name in new[] { "demo-20261122-235959", "demo-20261123-000001", "demo2-20261101-000000", "demo2-20261129-120000" })
+            Directory.CreateDirectory(Path.Combine(root, name));
+        var unnamed = Directory.CreateDirectory(Path.Combine(root, "something-else"));
+        unnamed.LastWriteTime = new DateTime(2026, 11, 1);
+
+        RunMonitor.DeleteExpiredReports(_paths, now: new DateTime(2026, 11, 30, 0, 0, 0));
+
+        var left = Directory.GetDirectories(root).Select(Path.GetFileName).OrderBy(n => n).ToArray();
+        Assert.Equal(new[] { "demo-20261123-000001", "demo2-20261129-120000" }, left);
+    }
+
     private sealed class FakeCapturer : IWindowCapturer
     {
         public int Calls;
