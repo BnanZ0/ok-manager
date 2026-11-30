@@ -244,7 +244,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             string installedVersion;
             if (item.UsesGit)
             {
-                // Local git clone: pull/checkout when an update was found, else just sync dependencies.
+                // Local git clone: an update pulls the code and syncs dependencies; 安装 (no virtual
+                // environment yet) creates it and installs the dependencies.
                 var checkout = item.InstallDirectory;
                 if (item.IsInstalled && item.HasUpdate && item.LatestRelease is { } target)
                 {
@@ -253,7 +254,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 }
                 else
                 {
-                    dialog.SetStage("正在同步依赖...");
+                    dialog.SetStage("正在安装依赖...");
                     await _gitCheckoutService.SyncDependenciesAsync(item.Manifest, progress, ct);
                 }
                 installedVersion = await _gitCheckoutService.GetCurrentVersionAsync(checkout, ct);

@@ -195,14 +195,16 @@ public partial class ScriptItemViewModel : ViewModelBase
         }
     }
 
-    public string InstallButtonText => UsesGit
-        ? (IsInstalled && HasUpdate ? "更新" : "同步依赖")
-        : !IsInstalled
-            ? "安装"
-            : HasUpdate ? "更新" : "重新安装";
+    /// <summary>
+    /// 安装 sets up a missing install (for a git clone: its virtual environment and dependencies); 更新 updates it.
+    /// A git update also syncs the dependencies, so there is no separate button for that.
+    /// </summary>
+    public string InstallButtonText => !IsInstalled
+        ? "安装"
+        : HasUpdate ? "更新" : "重新安装";
 
-    /// <summary>The install button only when there is something to do: install, update or sync dependencies (not reinstall).</summary>
-    public bool ShowInstallButton => CanDownload && !(IsInstalled && !UsesGit && !HasUpdate);
+    /// <summary>The install button only when there is something to do: install or update (not reinstall).</summary>
+    public bool ShowInstallButton => CanDownload && (!IsInstalled || HasUpdate);
 
     /// <summary>The status badge is hidden in the plain installed-and-idle state.</summary>
     public bool ShowStatusBadge => !(IsInstalled && RunState == ScriptRunState.Idle);
