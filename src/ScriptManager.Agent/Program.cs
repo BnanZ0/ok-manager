@@ -240,7 +240,9 @@ internal static class Program
 
                 if (managed.Job is { ActiveProcessCount: > 0 } job)
                 {
-                    await job.WaitForAllProcessesExitAsync(managed.Cts.Token).ConfigureAwait(false);
+                    var game = await job.WaitForScriptProcessesExitAsync(request.GameProcess, managed.Cts.Token).ConfigureAwait(false);
+                    if (game.Count > 0)
+                        job.KeepProcessesOnClose(); // the script left the game running
                 }
             }
             catch (OperationCanceledException)

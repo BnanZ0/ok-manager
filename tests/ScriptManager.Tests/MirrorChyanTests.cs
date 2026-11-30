@@ -119,7 +119,8 @@ public sealed class MirrorChyanTests
         Assert.True(job.ActiveProcessCount > 0);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        await job.WaitForAllProcessesExitAsync(cts.Token);
+        var left = await job.WaitForScriptProcessesExitAsync(gameProcess: null, cts.Token);
+        Assert.Empty(left);
         Assert.Equal(0, job.ActiveProcessCount);
     }
 

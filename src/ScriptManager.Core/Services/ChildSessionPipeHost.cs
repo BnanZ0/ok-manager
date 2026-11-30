@@ -134,8 +134,9 @@ public sealed class ChildSessionPipeHost : IDisposable
                 RequiresAdmin = manifest.RequiresAdmin,
                 CaptureDirectory = capture?.FramesDirectory,
                 CaptureIntervalMs = capture is null ? 0 : (int)capture.Interval.TotalMilliseconds,
-                GameProcess = capture?.GameWindow?.Process,
-                GameTitle = capture?.GameWindow?.Title
+                // Also needed without capture: the agent does not wait for the game's processes.
+                GameProcess = capture?.GameWindow?.Process ?? manifest.GameWindow?.Process,
+                GameTitle = capture?.GameWindow?.Title ?? manifest.GameWindow?.Title
             }, cancellationToken).ConfigureAwait(false);
 
             using var reg = cancellationToken.Register(() =>

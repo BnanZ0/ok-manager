@@ -144,7 +144,14 @@ public sealed class MainDesktopScriptRunner : IScriptSessionRunner, IDisposable
                 if (active.Job is { ActiveProcessCount: > 0 } job)
                 {
                     _logs.LogInfo(manifest.Id, $"启动器已退出（退出码 {process.ExitCode}），等待其子进程结束...", "运行器");
-                    await job.WaitForAllProcessesExitAsync(active.Cts.Token).ConfigureAwait(false);
+                    var game = await job.WaitForScriptProcessesExitAsync(manifest.GameWindow?.Process, active.Cts.Token).ConfigureAwait(false);
+                    if (game.Count > 0)
+                    {
+                        // The script left the game running; closing the job must not kill it.
+                        job.KeepProcessesOnClose();
+                        var names = string.Join("、", game.Select(p => Path.GetFileName(p.ExecutablePath ?? $"PID {p.Id}")).Distinct());
+                        _logs.LogInfo(manifest.Id, $"脚本进程已全部退出，游戏进程保持运行：{names}。", "运行器");
+                    }
                 }
             }
             catch (OperationCanceledException)

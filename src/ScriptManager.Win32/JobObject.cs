@@ -32,12 +32,20 @@ public sealed class JobObject : IProcessJob
             throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateJobObjectW failed.");
         }
 
+        if (!TrySetLimitFlags(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE))
+        {
+            var err = Marshal.GetLastWin32Error();
+            CloseHandle(_handle);
+            _handle = IntPtr.Zero;
+            throw new Win32Exception(err, "SetInformationJobObject(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) failed.");
+        }
+    }
+
+    private bool TrySetLimitFlags(uint limitFlags)
+    {
         var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
         {
-            BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION
-            {
-                LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            }
+            BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION { LimitFlags = limitFlags }
         };
 
         var length = Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
@@ -45,17 +53,69 @@ public sealed class JobObject : IProcessJob
         try
         {
             Marshal.StructureToPtr(info, infoPtr, false);
-            if (!SetInformationJobObject(_handle, JobObjectExtendedLimitInformation, infoPtr, (uint)length))
-            {
-                var err = Marshal.GetLastWin32Error();
-                CloseHandle(_handle);
-                _handle = IntPtr.Zero;
-                throw new Win32Exception(err, "SetInformationJobObject(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) failed.");
-            }
+            return SetInformationJobObject(_handle, JobObjectExtendedLimitInformation, infoPtr, (uint)length);
         }
         finally
         {
             Marshal.FreeHGlobal(infoPtr);
+        }
+    }
+
+    public void KeepProcessesOnClose()
+    {
+        if (_disposed || _handle == IntPtr.Zero) return;
+        if (!TrySetLimitFlags(0))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "SetInformationJobObject(clear KILL_ON_JOB_CLOSE) failed.");
+    }
+
+    public IReadOnlyList<JobProcessInfo> GetProcesses()
+    {
+        var ids = GetProcessIds();
+        if (ids.Count == 0) return Array.Empty<JobProcessInfo>();
+
+        var parents = SnapshotParentIds();
+        var result = new List<JobProcessInfo>(ids.Count);
+        foreach (var id in ids)
+        {
+            result.Add(new JobProcessInfo(id, parents.TryGetValue(id, out var parent) ? parent : 0, QueryImagePath(id)));
+        }
+        return result;
+    }
+
+    private static Dictionary<int, int> SnapshotParentIds()
+    {
+        var parents = new Dictionary<int, int>();
+        var snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snapshot == IntPtr.Zero || snapshot == new IntPtr(-1)) return parents;
+        try
+        {
+            var entry = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>() };
+            if (!Process32FirstW(snapshot, ref entry)) return parents;
+            do
+            {
+                parents[(int)entry.th32ProcessID] = (int)entry.th32ParentProcessID;
+            } while (Process32NextW(snapshot, ref entry));
+        }
+        finally
+        {
+            CloseHandle(snapshot);
+        }
+        return parents;
+    }
+
+    private static string? QueryImagePath(int processId)
+    {
+        var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)processId);
+        if (process == IntPtr.Zero) return null;
+        try
+        {
+            var buffer = new char[1024];
+            var size = (uint)buffer.Length;
+            return QueryFullProcessImageNameW(process, 0, buffer, ref size) ? new string(buffer, 0, (int)size) : null;
+        }
+        finally
+        {
+            CloseHandle(process);
         }
     }
 
@@ -191,6 +251,43 @@ public sealed class JobObject : IProcessJob
         public UIntPtr PeakProcessMemoryUsed;
         public UIntPtr PeakJobMemoryUsed;
     }
+
+    private const uint TH32CS_SNAPPROCESS = 0x00000002;
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PROCESSENTRY32W
+    {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szExeFile;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32FirstW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32NextW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageNameW(IntPtr hProcess, uint dwFlags, [Out] char[] lpExeName, ref uint lpdwSize);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, string? lpName);
