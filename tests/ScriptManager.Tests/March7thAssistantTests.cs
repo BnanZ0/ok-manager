@@ -78,6 +78,34 @@ public sealed class March7thAssistantTests : IDisposable
         Assert.True(catalog.Single(m => m.Id == "okww").IsOkScript);
         Assert.False(catalog.Single(m => m.Id == "maa").IsOkScript);
         Assert.False(catalog.Single(m => m.Id == "m7a").IsOkScript);
+        Assert.False(catalog.Single(m => m.Id == "bettergi").IsOkScript);
+    }
+
+    [Fact]
+    public void BetterGi_OffersMirrorChyanThenGitHubArchive_AndRunsOneDragonInQueue()
+    {
+        var bgi = LoadCatalog().Single(m => m.Id == "bettergi");
+
+        var sources = bgi.GetDownloadSources();
+        Assert.Equal(new[] { DownloadSourceType.MirrorChyan, DownloadSourceType.GitHubRelease }, sources.Select(s => s.Type));
+        Assert.Equal("BGI", sources[0].ResourceId);
+        Assert.True(bgi.SupportsChildSession);
+        Assert.Equal(ExecutionSessionMode.ChildSession, bgi.DefaultSessionMode);
+        Assert.Equal("BetterGI.exe", bgi.Executable);
+        Assert.Equal("YuanShen.exe", bgi.GameWindow?.Process);
+
+        // GitHub release ships BetterGI.Install.*.exe and BetterGI_v*.7z: pick the portable 7z archive.
+        var assets = new List<GitHubReleaseService.GitHubAssetDto>
+        {
+            new() { Name = "BetterGI.Install.0.67.0.exe" },
+            new() { Name = "BetterGI_v0.67.0.7z" }
+        };
+        Assert.Equal("BetterGI_v0.67.0.7z", GitHubReleaseService.SelectBestAsset(assets, sources[1].AssetPattern)!.Name);
+
+        var queued = ManifestService.CreateQueueRunManifest(bgi);
+        Assert.Equal("bettergi", queued.Id);
+        Assert.Equal("BetterGI.exe", queued.Executable);
+        Assert.Equal("startOneDragon", queued.Arguments);
     }
 
     [Fact]

@@ -1,0 +1,37 @@
+{
+  "id": "bettergi",
+  "name": "BetterGI（更好的原神）",
+  "description": "原神自动化工具，启动打开图形界面（需在其中配置一条龙及完成后退出），队列中自动运行一条龙，支持在隔离的 Windows 子会话中后台运行。",
+  "category": "游戏自动化",
+  "icon": "icons/bettergi.png",
+  "homepageUrl": "https://github.com/babalae/better-genshin-impact",
+  "sources": [
+    {
+      "type": "MirrorChyan",
+      "resourceId": "BGI",
+      "channel": "stable",
+      "packageExtension": ".zip",
+      "installerType": "Archive",
+      "stripTopLevelDirectory": true
+    },
+    {
+      "type": "GitHubRelease",
+      "repo": "babalae/better-genshin-impact",
+      "assetPattern": "BetterGI_v*.7z|BetterGI_*.7z|BetterGI_*.zip",
+      "includePrereleases": false,
+      "installerType": "Archive",
+      "stripTopLevelDirectory": true
+    }
+  ],
+  "installDirectory": "installed/bettergi",
+  "executable": "BetterGI.exe",
+  "arguments": "",
+  "queueExecutable": "BetterGI.exe",
+  "queueArguments": "startOneDragon",
+  "workingDirectory": "",
+  "outputEncoding": "utf-8",
+  "gameWindow": { "process": "YuanShen.exe" },
+  "requiresAdmin": true,
+  "supportsChildSession": true,
+  "defaultSessionMode": "ChildSession"
+}
