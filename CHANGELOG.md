@@ -3,6 +3,9 @@
 Each release has a `## vX.Y.Z (YYYY-MM-DD)` section. The release workflow copies the section of the
 tagged version into the GitHub release notes, and OK-Manager shows it as the update notes.
 
+## v0.1.6 (2026-12-01)
+- OK-Manager self-update now checks and downloads from MirrorChyan first when a CDK is configured, falling back to GitHub Releases on error or when a full package is needed.
+
 ## v0.1.5 (2026-12-01)
 - Added March7thAssistant and BetterGI support (MirrorChyan and GitHub sources, including Windows child-session execution and wrapped Kachina installer packages).
 - Added run reports (retained for up to 7 days), per-card queue task selection (including console-mode ok-script tasks), and drag-to-reorder project cards.

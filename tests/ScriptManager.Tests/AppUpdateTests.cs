@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using ScriptManager.Core.Services;
 
@@ -215,6 +217,177 @@ public sealed class AppUpdateTests : IDisposable
             """;
 
         Assert.Equal("- 修复 A", AppUpdateService.ExtractReleaseBodyNotes(body));
+    }
+
+    [Fact]
+    public async Task CheckForUpdate_UsesMirrorChyanFirstWhenCdkIsSet()
+    {
+        Uri? mirrorRequest = null;
+        var gitHubCalled = false;
+        const string mirrorBody = """
+            {"code":0,"msg":"success","data":{"version_name":"v0.1.6","version_number":3,
+             "url":"https://mirrorchyan.com/api/resources/download/TOK","sha256":"ABCDEF",
+             "channel":"stable","os":"windows","arch":"","filesize":558670,
+             "release_note":"### 更新日志 (中文)\n\n- Mirror酱 更新\n\n### 下载 / Downloads"}}
+            """;
+        using var mirrorHttp = new HttpClient(new FuncHandler(req =>
+        {
+            mirrorRequest = req.RequestUri;
+            return JsonResponse(mirrorBody);
+        }));
+        using var gitHubHttp = new HttpClient(new FuncHandler(_ =>
+        {
+            gitHubCalled = true;
+            throw new InvalidOperationException("GitHub should not be called when MirrorChyan succeeds.");
+        }));
+
+        using var mirror = new MirrorChyanService(() => "test-cdk", mirrorHttp);
+        using var gitHub = new GitHubReleaseService(gitHubHttp);
+        using var updater = new AppUpdateService(new AppPaths(_root), gitHub, mirror, gitHubHttp);
+
+        var update = await updater.CheckForUpdateAsync("0.1.4");
+
+        Assert.NotNull(update);
+        Assert.False(gitHubCalled);
+        Assert.NotNull(mirrorRequest);
+        Assert.Contains("/ok-manager/latest?", mirrorRequest!.AbsoluteUri);
+        Assert.Contains("os=win", mirrorRequest.Query);
+        Assert.DoesNotContain("arch=", mirrorRequest.Query);
+        Assert.Contains("current_version=v0.1.4", mirrorRequest.Query);
+        Assert.Equal("0.1.6", update!.Version);
+        Assert.Equal("v0.1.6", update.TagName);
+        Assert.Equal("Mirror酱", update.SourceLabel);
+        Assert.Equal("- Mirror酱 更新", update.Notes);
+        Assert.NotNull(update.UpdatePackage);
+        Assert.Equal("https://mirrorchyan.com/api/resources/download/TOK", update.UpdatePackage!.Url);
+        Assert.Equal("abcdef", update.UpdatePackage.Sha256);
+        Assert.Equal(558670, update.UpdatePackage.Size);
+    }
+
+    [Fact]
+    public async Task CheckForUpdate_ReturnsNullWhenMirrorChyanSaysAlreadyLatest()
+    {
+        var gitHubCalled = false;
+        const string mirrorBody = """
+            {"code":0,"msg":"current version is latest","data":{"version_name":"v0.1.5","version_number":2,
+             "url":null,"sha256":null,"channel":"stable","os":"windows","arch":"","filesize":null}}
+            """;
+        using var mirrorHttp = new HttpClient(new FuncHandler(_ => JsonResponse(mirrorBody)));
+        using var gitHubHttp = new HttpClient(new FuncHandler(_ =>
+        {
+            gitHubCalled = true;
+            throw new InvalidOperationException("GitHub should not be called when MirrorChyan reports latest.");
+        }));
+
+        using var mirror = new MirrorChyanService(() => "test-cdk", mirrorHttp);
+        using var gitHub = new GitHubReleaseService(gitHubHttp);
+        using var updater = new AppUpdateService(new AppPaths(_root), gitHub, mirror, gitHubHttp);
+
+        var update = await updater.CheckForUpdateAsync("0.1.5");
+
+        Assert.Null(update);
+        Assert.False(gitHubCalled);
+    }
+
+    [Fact]
+    public async Task CheckForUpdate_FallsBackToGitHubWhenMirrorChyanFails()
+    {
+        const string gitHubBody = """
+            {"tag_name":"v0.1.6","html_url":"https://github.com/ok-oldking/ok-manager/releases/tag/v0.1.6",
+             "body":"### 更新日志 (中文)\n\n- GitHub 回退","prerelease":false,"draft":false,
+             "assets":[{"name":"OK-Manager-v0.1.6-update.7z","browser_download_url":"https://github.com/dl/update.7z","size":12345}]}
+            """;
+        using var mirrorHttp = new HttpClient(new FuncHandler(_ =>
+            JsonResponse("""{"code":7001,"msg":"expired","data":null}""", HttpStatusCode.Forbidden)));
+        using var gitHubHttp = new HttpClient(new FuncHandler(req =>
+            req.RequestUri!.Host == "raw.githubusercontent.com"
+                ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : JsonResponse(gitHubBody)));
+
+        using var mirror = new MirrorChyanService(() => "expired-cdk", mirrorHttp);
+        using var gitHub = new GitHubReleaseService(gitHubHttp);
+        using var updater = new AppUpdateService(new AppPaths(_root), gitHub, mirror, gitHubHttp);
+
+        var update = await updater.CheckForUpdateAsync("0.1.5");
+
+        Assert.NotNull(update);
+        Assert.Equal("GitHub", update!.SourceLabel);
+        Assert.Equal("0.1.6", update.Version);
+        Assert.Equal("https://github.com/dl/update.7z", update.UpdatePackage!.Url);
+    }
+
+    [Fact]
+    public async Task CheckForUpdate_SkipsMirrorChyanWhenNoCdkSet()
+    {
+        var mirrorCalled = false;
+        const string gitHubBody = """
+            {"tag_name":"v0.1.6","html_url":"https://github.com/ok-oldking/ok-manager/releases/tag/v0.1.6",
+             "body":"### 更新日志 (中文)\n\n- GitHub 直连","prerelease":false,"draft":false,
+             "assets":[{"name":"OK-Manager-v0.1.6-update.7z","browser_download_url":"https://github.com/dl/update.7z","size":12345}]}
+            """;
+        using var mirrorHttp = new HttpClient(new FuncHandler(_ =>
+        {
+            mirrorCalled = true;
+            throw new InvalidOperationException("MirrorChyan should not be called without CDK.");
+        }));
+        using var gitHubHttp = new HttpClient(new FuncHandler(req =>
+            req.RequestUri!.Host == "raw.githubusercontent.com"
+                ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : JsonResponse(gitHubBody)));
+
+        using var mirror = new MirrorChyanService(() => null, mirrorHttp);
+        using var gitHub = new GitHubReleaseService(gitHubHttp);
+        using var updater = new AppUpdateService(new AppPaths(_root), gitHub, mirror, gitHubHttp);
+
+        var update = await updater.CheckForUpdateAsync("0.1.5");
+
+        Assert.NotNull(update);
+        Assert.False(mirrorCalled);
+        Assert.Equal("GitHub", update!.SourceLabel);
+    }
+
+    /// <summary>
+    /// Live check against MirrorChyan for OK-Manager itself using mirrorchyan.local.json at the repo root.
+    /// Does nothing when that file is absent.
+    /// </summary>
+    [Fact]
+    public async Task Live_AppUpdate_ResolvesFromMirrorChyan()
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        var cdkFile = Path.Combine(repoRoot, "mirrorchyan.local.json");
+        if (!File.Exists(cdkFile))
+            return;
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(cdkFile));
+        var cdk = doc.RootElement.GetProperty("cdk").GetString();
+
+        using var mirror = new MirrorChyanService(() => cdk);
+        using var gitHub = new GitHubReleaseService();
+        using var updater = new AppUpdateService(new AppPaths(_root), gitHub, mirror);
+
+        var update = await updater.CheckForUpdateAsync("0.1.0");
+
+        Assert.NotNull(update);
+        Assert.Equal("Mirror酱", update!.SourceLabel);
+        Assert.StartsWith("v", update.TagName);
+        Assert.NotNull(update.UpdatePackage);
+        Assert.StartsWith("https://", update.UpdatePackage!.Url);
+        Assert.False(string.IsNullOrWhiteSpace(update.UpdatePackage.Sha256));
+        Assert.True(update.UpdatePackage.Size > 0);
+        Assert.False(string.IsNullOrWhiteSpace(update.Notes));
+
+        // Passing the latest version back should report already up to date (null).
+        var upToDate = await updater.CheckForUpdateAsync(update.Version);
+        Assert.Null(upToDate);
+    }
+
+    private static HttpResponseMessage JsonResponse(string body, HttpStatusCode status = HttpStatusCode.OK)
+        => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private sealed class FuncHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(handler(request));
     }
 
     public void Dispose()

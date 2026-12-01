@@ -18,6 +18,9 @@ public sealed class AppUpdateInfo
     /// <summary>Update notes: the changelog sections of every version newer than the running one.</summary>
     public string Notes { get; init; } = string.Empty;
 
+    /// <summary>Human-readable source label, e.g. "Mirror酱" or "GitHub".</summary>
+    public string SourceLabel { get; init; } = string.Empty;
+
     /// <summary>Files changed since the previous release. Null when the release has none.</summary>
     public AppUpdatePackage? UpdatePackage { get; init; }
 
@@ -54,6 +57,7 @@ public sealed record AppUpdatePackage(string Name, string Url, long Size, string
 public sealed class AppUpdateService : IDisposable
 {
     public const string DefaultRepo = "ok-oldking/ok-manager";
+    public const string DefaultMirrorChyanResourceId = "ok-manager";
     public const string UpdatePackagePattern = "OK-Manager-*-update.7z";
     public const string FullPackagePattern = "OK-Manager-*-full.7z";
     public const string FileManifestName = "app-files.json";
@@ -69,15 +73,25 @@ public sealed class AppUpdateService : IDisposable
 
     private readonly AppPaths _paths;
     private readonly GitHubReleaseService _gitHub;
+    private readonly MirrorChyanService? _mirrorChyan;
     private readonly HttpClient _http;
     private readonly bool _ownsHttpClient;
     private readonly string _repo;
+    private readonly string _mirrorChyanResourceId;
 
-    public AppUpdateService(AppPaths paths, GitHubReleaseService gitHub, HttpClient? httpClient = null, string repo = DefaultRepo)
+    public AppUpdateService(
+        AppPaths paths,
+        GitHubReleaseService gitHub,
+        MirrorChyanService? mirrorChyan = null,
+        HttpClient? httpClient = null,
+        string repo = DefaultRepo,
+        string mirrorChyanResourceId = DefaultMirrorChyanResourceId)
     {
         _paths = paths;
         _gitHub = gitHub;
+        _mirrorChyan = mirrorChyan;
         _repo = repo;
+        _mirrorChyanResourceId = mirrorChyanResourceId;
         if (httpClient is not null)
         {
             _http = httpClient;
@@ -103,10 +117,29 @@ public sealed class AppUpdateService : IDisposable
         return plus >= 0 ? info[..plus] : info;
     }
 
-    /// <summary>Returns the latest release when it is newer than <paramref name="currentVersion"/>, else null.</summary>
+    /// <summary>
+    /// Returns the latest release when it is newer than <paramref name="currentVersion"/>, else null.
+    /// Uses MirrorChyan first when a CDK is configured, falling back to GitHub Releases on failure.
+    /// </summary>
     public async Task<AppUpdateInfo?> CheckForUpdateAsync(string? currentVersion = null, CancellationToken cancellationToken = default)
     {
         currentVersion ??= CurrentVersion;
+
+        if (_mirrorChyan is { HasCdk: true })
+        {
+            try
+            {
+                var (handled, mirrorUpdate) = await TryCheckMirrorChyanAsync(currentVersion, cancellationToken)
+                    .ConfigureAwait(false);
+                if (handled)
+                    return mirrorUpdate;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                // Fall back to GitHub Releases when MirrorChyan fails (e.g. expired CDK, quota, or network error).
+            }
+        }
+
         var release = await _gitHub.FetchLatestReleaseAsync(_repo, includePrereleases: false, cancellationToken)
             .ConfigureAwait(false);
         var latest = GitHubReleaseService.NormalizeVersion(release.TagName);
@@ -122,9 +155,59 @@ public sealed class AppUpdateService : IDisposable
             PublishedAt = release.PublishedAt,
             ReleaseUrl = release.HtmlUrl,
             Notes = notes,
+            SourceLabel = "GitHub",
             UpdatePackage = ToPackage(GitHubReleaseService.SelectBestAsset(release.Assets, UpdatePackagePattern)),
             FullPackage = ToPackage(GitHubReleaseService.SelectBestAsset(release.Assets, FullPackagePattern))
         };
+    }
+
+    private async Task<(bool Handled, AppUpdateInfo? Update)> TryCheckMirrorChyanAsync(
+        string currentVersion, CancellationToken cancellationToken)
+    {
+        var source = new DownloadSource
+        {
+            Type = DownloadSourceType.MirrorChyan,
+            ResourceId = _mirrorChyanResourceId,
+            Channel = "stable",
+            Os = "win",
+            Arch = null,
+            PackageExtension = ".7z"
+        };
+
+        var currentTag = FormatTag(currentVersion);
+        var result = await _mirrorChyan!.CheckLatestResourceAsync(source, currentTag, cancellationToken)
+            .ConfigureAwait(false);
+        var latest = GitHubReleaseService.NormalizeVersion(result.VersionName);
+        if (CompareVersions(latest, currentVersion) <= 0)
+            return (true, null);
+
+        if (string.IsNullOrWhiteSpace(result.Url))
+            return (false, null);
+
+        var tagName = string.IsNullOrWhiteSpace(result.VersionName) ? $"v{latest}" : result.VersionName;
+        var updatePackage = new AppUpdatePackage(
+            $"OK-Manager-{tagName}-update.7z",
+            result.Url,
+            result.FileSize,
+            string.IsNullOrWhiteSpace(result.Sha256) ? null : result.Sha256.Trim().ToLowerInvariant());
+
+        return (true, new AppUpdateInfo
+        {
+            Version = latest,
+            TagName = tagName,
+            PublishedAt = null,
+            ReleaseUrl = $"https://github.com/{_repo}/releases/tag/{Uri.EscapeDataString(tagName)}",
+            Notes = ExtractReleaseBodyNotes(result.ReleaseNote),
+            SourceLabel = "Mirror酱",
+            UpdatePackage = updatePackage,
+            FullPackage = null
+        });
+    }
+
+    private static string FormatTag(string version)
+    {
+        var normalized = GitHubReleaseService.NormalizeVersion(version);
+        return string.IsNullOrWhiteSpace(normalized) ? string.Empty : "v" + normalized;
     }
 
     private static AppUpdatePackage? ToPackage(GitHubReleaseService.GitHubAssetDto? asset)
@@ -239,6 +322,7 @@ public sealed class AppUpdateService : IDisposable
             Directory.Delete(workDir, recursive: true);
         Directory.CreateDirectory(workDir);
 
+        var fullPackage = update.FullPackage;
         if (update.UpdatePackage is { } delta)
         {
             var payload = await DownloadAndExtractAsync(delta, workDir, "update", progress, cancellationToken).ConfigureAwait(false);
@@ -247,7 +331,8 @@ public sealed class AppUpdateService : IDisposable
             if (missing.Count == 0)
                 return payload;
 
-            if (update.FullPackage is null)
+            fullPackage ??= await ResolveGitHubFullPackageAsync(update.TagName, cancellationToken).ConfigureAwait(false);
+            if (fullPackage is null)
             {
                 throw new InvalidOperationException(
                     $"更新包缺少 {missing.Count} 个文件（如 {missing[0]}），且该版本没有完整包，请下载完整安装包进行安装。");
@@ -255,11 +340,30 @@ public sealed class AppUpdateService : IDisposable
             Directory.Delete(payload, recursive: true);
         }
 
-        var full = await DownloadAndExtractAsync(update.FullPackage!, workDir, "full", progress, cancellationToken).ConfigureAwait(false);
+        var full = await DownloadAndExtractAsync(fullPackage!, workDir, "full", progress, cancellationToken).ConfigureAwait(false);
         var stillMissing = FindMissingFiles(full, targetDir);
         if (stillMissing.Count > 0)
             throw new InvalidOperationException($"完整包无效：缺少 {stillMissing[0]}。");
         return full;
+    }
+
+    private async Task<AppUpdatePackage?> ResolveGitHubFullPackageAsync(string tagName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var release = await _gitHub.FetchLatestReleaseAsync(_repo, includePrereleases: false, cancellationToken)
+                .ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(tagName) &&
+                CompareVersions(release.TagName, tagName) != 0)
+            {
+                return null;
+            }
+            return ToPackage(GitHubReleaseService.SelectBestAsset(release.Assets, FullPackagePattern));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     private async Task<string> DownloadAndExtractAsync(

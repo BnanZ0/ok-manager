@@ -34,12 +34,13 @@ public sealed class MirrorChyanService : IDisposable
         }
     }
 
-    public async Task<ReleaseInfo> CheckLatestReleaseAsync(
-        ScriptManifest manifest,
+    public bool HasCdk => !string.IsNullOrWhiteSpace(_cdkProvider()?.Trim());
+
+    public async Task<MirrorChyanLatestResult> CheckLatestResourceAsync(
+        DownloadSource source,
         string? currentVersion = null,
         CancellationToken cancellationToken = default)
     {
-        var source = manifest.Source;
         if (string.IsNullOrWhiteSpace(source.ResourceId))
             throw new InvalidOperationException("MirrorChyan source requires 'source.resourceId'.");
 
@@ -71,6 +72,25 @@ public sealed class MirrorChyanService : IDisposable
             throw new InvalidOperationException(DescribeError(dto.Code, dto.Msg));
 
         var data = dto.Data ?? throw new InvalidOperationException("Mirror酱 响应中缺少 data 字段。");
+        return new MirrorChyanLatestResult
+        {
+            VersionName = data.VersionName,
+            Version = GitHubReleaseService.NormalizeVersion(data.VersionName),
+            Url = string.IsNullOrWhiteSpace(data.Url) ? null : data.Url,
+            Sha256 = string.IsNullOrWhiteSpace(data.Sha256) ? null : data.Sha256,
+            Channel = data.Channel,
+            FileSize = data.FileSize ?? 0,
+            ReleaseNote = data.ReleaseNote
+        };
+    }
+
+    public async Task<ReleaseInfo> CheckLatestReleaseAsync(
+        ScriptManifest manifest,
+        string? currentVersion = null,
+        CancellationToken cancellationToken = default)
+    {
+        var source = manifest.Source;
+        var data = await CheckLatestResourceAsync(source, currentVersion, cancellationToken).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(data.Url))
         {
             throw new InvalidOperationException(
@@ -83,15 +103,15 @@ public sealed class MirrorChyanService : IDisposable
         return new ReleaseInfo
         {
             TagName = data.VersionName,
-            Version = GitHubReleaseService.NormalizeVersion(data.VersionName),
+            Version = data.Version,
             Name = data.VersionName,
             PublishedAt = null,
             HtmlUrl = manifest.HomepageUrl,
-            AssetName = $"{SanitizeFileName(source.ResourceId)}-{SanitizeFileName(data.VersionName)}{ext}",
+            AssetName = $"{SanitizeFileName(source.ResourceId!)}-{SanitizeFileName(data.VersionName)}{ext}",
             AssetDownloadUrl = data.Url,
             AssetSizeBytes = data.FileSize,
             IsPrerelease = !string.Equals(data.Channel, "stable", StringComparison.OrdinalIgnoreCase),
-            Sha256 = string.IsNullOrWhiteSpace(data.Sha256) ? null : data.Sha256
+            Sha256 = data.Sha256
         };
     }
 
@@ -156,6 +176,18 @@ public sealed class MirrorChyanService : IDisposable
         [JsonPropertyName("url")] public string? Url { get; set; }
         [JsonPropertyName("sha256")] public string? Sha256 { get; set; }
         [JsonPropertyName("channel")] public string? Channel { get; set; }
-        [JsonPropertyName("filesize")] public long FileSize { get; set; }
+        [JsonPropertyName("filesize")] public long? FileSize { get; set; }
+        [JsonPropertyName("release_note")] public string? ReleaseNote { get; set; }
     }
+}
+
+public sealed class MirrorChyanLatestResult
+{
+    public string VersionName { get; init; } = string.Empty;
+    public string Version { get; init; } = string.Empty;
+    public string? Url { get; init; }
+    public string? Sha256 { get; init; }
+    public string? Channel { get; init; }
+    public long FileSize { get; init; }
+    public string? ReleaseNote { get; init; }
 }

@@ -231,9 +231,10 @@ public partial class SettingsViewModel : ViewModelBase
             }
             else
             {
+                var sourcePart = string.IsNullOrWhiteSpace(update.SourceLabel) ? string.Empty : $"{update.SourceLabel}，";
                 UpdateStatus = !update.CanApply
                     ? "该版本没有更新包，请前往发布页下载完整安装包。"
-                    : $"发现新版本 {update.TagName}（更新包 {FormatSize(update.DownloadSize)}）。";
+                    : $"发现新版本 {update.TagName}（{sourcePart}更新包 {FormatSize(update.DownloadSize)}）。";
                 UpdateFound?.Invoke(update);
             }
         }

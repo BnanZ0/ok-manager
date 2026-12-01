@@ -70,7 +70,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ScriptsVm = new ScriptsViewModel(Paths, ManifestService, StateStore, AppState, QueueVm);
         LogsVm = new LogsViewModel(Paths);
         ChildSessionVm = new ChildSessionViewModel(StateStore, AppState);
-        _appUpdateService = new AppUpdateService(Paths, _gitHubReleaseService);
+        _appUpdateService = new AppUpdateService(Paths, _gitHubReleaseService, _mirrorChyanService);
         SettingsVm = new SettingsViewModel(StateStore, AppState, _appUpdateService);
 
         _childController = new ChildSessionController(

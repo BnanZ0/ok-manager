@@ -2,6 +2,9 @@
 
 每个版本对应一个 `## vX.Y.Z (YYYY-MM-DD)` 小节。发布流程会把对应版本的小节写入 GitHub Release 说明，OK-Manager 内也会将其作为更新说明显示。
 
+## v0.1.6 (2026-12-01)
+- OK-Manager 应用内更新在已设置 Mirror酱 CDK 时优先通过 Mirror酱 检查与下载更新，失败或需要完整包时自动回退到 GitHub Releases。
+
 ## v0.1.5 (2026-12-01)
 - 新增 March7thAssistant 与 BetterGI 支持（支持 Mirror酱 与 GitHub 下载源、Windows 子会话队列运行，以及 Mirror酱 BetterGI 包内的 Kachina 安装器）。
 - 新增运行报告（最多保留 7 天）、卡片内队列任务选择（含 ok-script 控制台模式任务）以及项目卡片拖拽排序。
