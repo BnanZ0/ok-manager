@@ -3,6 +3,12 @@
 Each release has a `## vX.Y.Z (YYYY-MM-DD)` section. The release workflow copies the section of the
 tagged version into the GitHub release notes, and OK-Manager shows it as the update notes.
 
+## v0.1.5 (2026-12-01)
+- Added March7thAssistant and BetterGI support (MirrorChyan and GitHub sources, including Windows child-session execution and wrapped Kachina installer packages).
+- Added run reports (retained for up to 7 days), per-card queue task selection (including console-mode ok-script tasks), and drag-to-reorder project cards.
+- Simplified project cards with MirrorChyan icons, removed the separate git sync-dependencies button, and stopped waiting on the game when a script leaves it running.
+- Added MirrorChyan release distribution and release-note sync to CI.
+
 ## v0.1.4 (2026-11-28)
 - The window title shows the running version.
 - After an update, the first start says "OK-Manager updated from vX to vY" in the status bar and the log.
