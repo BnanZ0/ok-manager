@@ -71,6 +71,15 @@
                     </Button>
 
                     <Button Classes="nav-item"
+                            Classes.active="{Binding IsEmulatorSelected}"
+                            Command="{Binding SelectEmulatorCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="&#x25A3;" FontSize="14" VerticalAlignment="Center" />
+                            <TextBlock Text="模拟器" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Classes="nav-item"
                             Classes.active="{Binding IsSettingsSelected}"
                             Command="{Binding SelectSettingsCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="10">

@@ -27,6 +27,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly ChildSessionScriptRunner _childRunner;
     private readonly ScriptExecutionCoordinator _coordinator;
     private readonly AppUpdateService _appUpdateService;
+    private readonly EmulatorDiscoveryService _emulatorDiscovery;
+    private readonly EmulatorManagerService _emulatorManager;
 
     private CancellationTokenSource? _queueCts;
     private bool _disposed;
@@ -40,6 +42,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public QueueViewModel QueueVm { get; }
     public LogsViewModel LogsVm { get; }
     public ChildSessionViewModel ChildSessionVm { get; }
+    public EmulatorViewModel EmulatorVm { get; }
     public SettingsViewModel SettingsVm { get; }
 
     public MainViewModel()
@@ -70,6 +73,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ScriptsVm = new ScriptsViewModel(Paths, ManifestService, StateStore, AppState, QueueVm);
         LogsVm = new LogsViewModel(Paths);
         ChildSessionVm = new ChildSessionViewModel(StateStore, AppState);
+        _emulatorDiscovery = new EmulatorDiscoveryService();
+        _emulatorManager = new EmulatorManagerService(_emulatorDiscovery, _logHub);
+        EmulatorVm = new EmulatorViewModel(_emulatorManager, msg => StatusBarText = msg);
         _appUpdateService = new AppUpdateService(Paths, _gitHubReleaseService, _mirrorChyanService);
         SettingsVm = new SettingsViewModel(StateStore, AppState, _appUpdateService);
 
@@ -96,6 +102,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             LogsVm.EnsureScriptFilter(script.Id);
         }
         LogsVm.EnsureScriptFilter("child-session");
+        LogsVm.EnsureScriptFilter(EmulatorManagerService.LogScriptId);
 
         _logHub.EntryLogged += entry =>
         {
@@ -113,6 +120,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _logHub.LogInfo("system", $"OK-Manager 已启动，已添加 {ScriptsVm.Scripts.Count} 个项目。", "系统");
         AnnounceVersionChange();
         _ = RefreshChildEnvironmentAsync();
+        _ = EmulatorVm.RefreshAsync();
         _ = SettingsVm.CheckOnStartupAsync();
     }
 
@@ -545,6 +553,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsScriptsSelected))]
     [NotifyPropertyChangedFor(nameof(IsLogsSelected))]
     [NotifyPropertyChangedFor(nameof(IsChildSessionSelected))]
+    [NotifyPropertyChangedFor(nameof(IsEmulatorSelected))]
     [NotifyPropertyChangedFor(nameof(IsSettingsSelected))]
     private string _activeNavKey = "Scripts";
 
@@ -556,6 +565,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public bool IsScriptsSelected => ActiveNavKey == "Scripts";
     public bool IsLogsSelected => ActiveNavKey == "Logs";
     public bool IsChildSessionSelected => ActiveNavKey == "ChildSession";
+    public bool IsEmulatorSelected => ActiveNavKey == "Emulator";
     public bool IsSettingsSelected => ActiveNavKey == "Settings";
 
     [RelayCommand]
@@ -578,6 +588,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ActiveNavKey = "ChildSession";
         CurrentPage = ChildSessionVm;
         _ = RefreshChildEnvironmentAsync();
+    }
+
+    [RelayCommand]
+    private void SelectEmulator()
+    {
+        ActiveNavKey = "Emulator";
+        CurrentPage = EmulatorVm;
+        _ = EmulatorVm.RefreshAsync();
     }
 
     [RelayCommand]
