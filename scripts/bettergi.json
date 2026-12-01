@@ -12,6 +12,7 @@
       "channel": "stable",
       "packageExtension": ".zip",
       "installerType": "Archive",
+      "silentArgs": "-I -S -D \"{installDir}\"",
       "stripTopLevelDirectory": true
     },
     {
@@ -29,7 +30,6 @@
   "queueExecutable": "BetterGI.exe",
   "queueArguments": "startOneDragon",
   "workingDirectory": "",
-  "outputEncoding": "utf-8",
   "gameWindow": { "process": "YuanShen.exe" },
   "requiresAdmin": true,
   "supportsChildSession": true,

@@ -128,6 +128,26 @@ public sealed class InstallerService : IDisposable
                     manifest.Source.StripTopLevelDirectory,
                     progress,
                     cancellationToken).ConfigureAwait(false);
+                // Some MirrorChyan archives wrap a standalone installer (e.g. BetterGI's Kachina
+                // installer .exe) inside a .zip. When silentArgs is configured and the target
+                // executable is not yet present, run the extracted installer and clean it up.
+                if (!string.IsNullOrWhiteSpace(manifest.Source.SilentArgs) &&
+                    !File.Exists(_paths.ResolveExecutablePath(manifest)))
+                {
+                    var wrappedInstaller = Directory.EnumerateFiles(installDir, "*.exe", SearchOption.TopDirectoryOnly)
+                        .FirstOrDefault(f => !string.Equals(Path.GetFileName(f), Path.GetFileName(manifest.Executable), StringComparison.OrdinalIgnoreCase));
+                    if (wrappedInstaller is not null)
+                    {
+                        await RunHeadlessInstallerAsync(
+                            manifest.Id,
+                            wrappedInstaller,
+                            BuildInstallerArgs(manifest.Source.SilentArgs, string.Empty, installDir, wrappedInstaller),
+                            installDir,
+                            progress,
+                            cancellationToken).ConfigureAwait(false);
+                        try { File.Delete(wrappedInstaller); } catch { }
+                    }
+                }
                 break;
 
             case InstallerType.Msi:
