@@ -34,8 +34,8 @@ public sealed class March7thAssistantTests : IDisposable
         var sources = m7a.GetDownloadSources();
         Assert.Equal(new[] { DownloadSourceType.MirrorChyan, DownloadSourceType.GitHubRelease }, sources.Select(s => s.Type));
         Assert.Equal("March7thAssistant", sources[0].ResourceId);
-        Assert.False(m7a.SupportsChildSession);
-        Assert.Equal(ExecutionSessionMode.MainDesktop, m7a.DefaultSessionMode);
+        Assert.True(m7a.SupportsChildSession);
+        Assert.Equal(ExecutionSessionMode.ChildSession, m7a.DefaultSessionMode);
 
         // The GitHub release also ships update.7z (a partial package) and an Android apk: pick the full 7z.
         var assets = new List<GitHubReleaseService.GitHubAssetDto>

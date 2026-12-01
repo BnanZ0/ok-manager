@@ -27,7 +27,9 @@ public partial class App : Application
             {
                 try
                 {
-                    mainVm.ShutdownAsync().GetAwaiter().GetResult();
+                    Task.WhenAny(mainVm.ShutdownAsync(), Task.Delay(TimeSpan.FromSeconds(8)))
+                        .GetAwaiter()
+                        .GetResult();
                 }
                 catch
                 {
@@ -40,6 +42,12 @@ public partial class App : Application
             };
 
             desktop.MainWindow = mainWindow;
+
+            if (desktop.Args is { Length: > 0 } args &&
+                args.Any(a => string.Equals(a, "--run-queue", StringComparison.OrdinalIgnoreCase)))
+            {
+                mainWindow.Opened += (_, _) => _ = mainVm.QueueVm.StartQueueCommand.ExecuteAsync(null);
+            }
         }
 
         base.OnFrameworkInitializationCompleted();

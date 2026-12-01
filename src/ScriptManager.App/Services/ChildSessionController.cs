@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Win32;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
 using ScriptManager.Win32;
@@ -13,6 +14,8 @@ public sealed class ChildSessionController : IChildSessionController, IDisposabl
     private readonly RdpChildSessionHost _rdpHost;
     private readonly ChildSessionPipeHost _pipeHost;
     private readonly Func<(int Width, int Height, bool MatchPrimary)> _resolutionProvider;
+    private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
+    private StartupAppsLogonGuard? _startupGuard;
 
     private bool _disposed;
 
@@ -69,6 +72,37 @@ public sealed class ChildSessionController : IChildSessionController, IDisposabl
 
     public async Task ConnectAsync(bool showPreview = false, CancellationToken cancellationToken = default)
     {
+        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await ConnectInternalAsync(showPreview, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    public async Task EnsureConnectedWithAgentAsync(CancellationToken cancellationToken = default)
+    {
+        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_rdpHost.State == ChildSessionConnectionState.Connected && _pipeHost.IsAgentConnected)
+            {
+                return;
+            }
+
+            await ConnectInternalAsync(showPreview: false, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    private async Task ConnectInternalAsync(bool showPreview, CancellationToken cancellationToken)
+    {
         var env = _envService.CheckEnvironment(_pipeHost.IsAgentConnected);
         if (!env.IsReady)
         {
@@ -77,94 +111,194 @@ public sealed class ChildSessionController : IChildSessionController, IDisposabl
                 string.Join(" ", env.DiagnosticMessages));
         }
 
-        var pipeName = $"OKManager.ChildAgent.{Guid.NewGuid():N}";
-        _pipeHost.StartListening(pipeName);
-
-        var (width, height, matchPrimary) = _resolutionProvider();
-        await _rdpHost.ConnectAsync(width, height, matchPrimary, showPreview, cancellationToken).ConfigureAwait(false);
-
-        uint? childSessionId = null;
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(20);
-        while (DateTimeOffset.UtcNow < deadline)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            childSessionId = ChildSessionEnvironmentService.TryGetChildSessionId();
-            if (childSessionId.HasValue && _rdpHost.State == ChildSessionConnectionState.Connected)
+            var pipeName = $"OKManager.ChildAgent.{Guid.NewGuid():N}";
+            _pipeHost.StartListening(pipeName);
+
+            var (width, height, matchPrimary) = _resolutionProvider();
+            uint? childSessionId = null;
+
+            // Suppress HKCU/HKLM Run startup apps while the child session's explorer.exe initializes
+            // (Windows 11 delays Run-key processing by ~10s after logon, so hold the guard briefly
+            // and always restore it after ~15s or on disconnect/exit).
+            _startupGuard?.Dispose();
+            _startupGuard = new StartupAppsLogonGuard();
+            var guard = _startupGuard;
+            _ = Task.Delay(TimeSpan.FromSeconds(15)).ContinueWith(_ => guard.Dispose(), TaskScheduler.Default);
+
+            await _rdpHost.ConnectAsync(width, height, matchPrimary, showPreview, cancellationToken).ConfigureAwait(false);
+
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(20);
+            while (DateTimeOffset.UtcNow < deadline)
             {
-                break;
+                cancellationToken.ThrowIfCancellationRequested();
+                childSessionId = ChildSessionEnvironmentService.TryGetChildSessionId();
+                if (childSessionId.HasValue && _rdpHost.State == ChildSessionConnectionState.Connected)
+                {
+                    break;
+                }
+                await Task.Delay(400, cancellationToken).ConfigureAwait(false);
             }
-            await Task.Delay(400, cancellationToken).ConfigureAwait(false);
-        }
 
-        if (!childSessionId.HasValue)
+            if (!childSessionId.HasValue)
+            {
+                throw new TimeoutException("RDP 连接后等待 Windows 子会话 ID 超时。");
+            }
+
+            _logs.LogInfo("child-session", $"子会话 #{childSessionId.Value} 已就绪，正在启动子会话代理...", "子会话");
+
+            var currentExe = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty;
+            var launchDeadline = DateTimeOffset.UtcNow.AddSeconds(15);
+            (bool Success, string Message) launchResult = (false, "尚未尝试启动。");
+
+            while (DateTimeOffset.UtcNow < launchDeadline)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                launchResult = await ChildSessionProcessLauncher.LaunchWithElevationFallbackAsync(
+                    childSessionId.Value,
+                    _paths.AgentExecutablePath,
+                    pipeName,
+                    currentExe,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (launchResult.Success)
+                    break;
+
+                if (!launchResult.Message.Contains("尚未找到交互式桌面进程", StringComparison.OrdinalIgnoreCase))
+                    break;
+
+                await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!launchResult.Success)
+            {
+                _logs.LogWarning("child-session", launchResult.Message, "子会话");
+                throw new InvalidOperationException(launchResult.Message);
+            }
+
+            _logs.LogInfo("child-session", launchResult.Message, "子会话");
+
+            var connected = await _pipeHost.WaitForAgentAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
+            if (!connected)
+            {
+                throw new TimeoutException("子会话代理已启动，但在超时时间内未通过命名管道连接回主程序。");
+            }
+        }
+        catch
         {
-            throw new TimeoutException("RDP 连接后等待 Windows 子会话 ID 超时。");
+            await DisconnectInternalAsync().ConfigureAwait(false);
+            throw;
         }
-
-        _logs.LogInfo("child-session", $"子会话 #{childSessionId.Value} 已就绪，正在启动子会话代理...", "子会话");
-
-        var currentExe = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty;
-        var launchDeadline = DateTimeOffset.UtcNow.AddSeconds(15);
-        (bool Success, string Message) launchResult = (false, "尚未尝试启动。");
-
-        while (DateTimeOffset.UtcNow < launchDeadline)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            launchResult = await ChildSessionProcessLauncher.LaunchWithElevationFallbackAsync(
-                childSessionId.Value,
-                _paths.AgentExecutablePath,
-                pipeName,
-                currentExe,
-                cancellationToken).ConfigureAwait(false);
-
-            if (launchResult.Success)
-                break;
-
-            if (!launchResult.Message.Contains("尚未找到交互式桌面进程", StringComparison.OrdinalIgnoreCase))
-                break;
-
-            await Task.Delay(500, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (!launchResult.Success)
-        {
-            _logs.LogWarning("child-session", launchResult.Message, "子会话");
-            throw new InvalidOperationException(launchResult.Message);
-        }
-
-        _logs.LogInfo("child-session", launchResult.Message, "子会话");
-
-        var connected = await _pipeHost.WaitForAgentAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
-        if (!connected)
-        {
-            throw new TimeoutException("子会话代理已启动，但在超时时间内未通过命名管道连接回主程序。");
-        }
-    }
-
-    public async Task EnsureConnectedWithAgentAsync(CancellationToken cancellationToken = default)
-    {
-        if (_rdpHost.State == ChildSessionConnectionState.Connected && _pipeHost.IsAgentConnected)
-        {
-            return;
-        }
-
-        await ConnectAsync(showPreview: false, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task DisconnectAsync()
     {
+        await _lifecycleLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await DisconnectInternalAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    private async Task DisconnectInternalAsync()
+    {
+        _startupGuard?.Dispose();
+        _startupGuard = null;
+
+        var childSessionId = _pipeHost.AgentSessionId ?? ChildSessionEnvironmentService.TryGetChildSessionId();
+        var hasActiveConnection = _pipeHost.IsAgentConnected
+            || _rdpHost.State is ChildSessionConnectionState.Connected or ChildSessionConnectionState.Connecting
+            || childSessionId.HasValue;
+
+        if (!hasActiveConnection)
+        {
+            _pipeHost.StopListening();
+            return;
+        }
+
         _logs.LogInfo("child-session", "正在断开子会话并关闭运行代理...", "子会话");
         await _pipeHost.ShutdownAgentAsync().ConfigureAwait(false);
         await _rdpHost.DisconnectAsync().ConfigureAwait(false);
+
+        if (childSessionId.HasValue)
+        {
+            if (ChildSessionEnvironmentService.TryLogoffSession(childSessionId.Value, wait: false))
+            {
+                _logs.LogInfo("child-session", $"已请求注销并关闭子会话 #{childSessionId.Value}。", "子会话");
+            }
+
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(3);
+            while (DateTimeOffset.UtcNow < deadline && ChildSessionEnvironmentService.TryGetChildSessionId() == childSessionId.Value)
+            {
+                await Task.Delay(200).ConfigureAwait(false);
+            }
+        }
     }
 
     public void SetPreviewVisible(bool visible) => _rdpHost.SetPreviewVisible(visible);
+
+    private sealed class StartupAppsLogonGuard : IDisposable
+    {
+        private const string PolicyPath = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
+        private readonly List<(RegistryKey Root, string Name, object? Previous)> _saved = new();
+        private int _disposed;
+
+        public StartupAppsLogonGuard()
+        {
+            Apply(Registry.CurrentUser, "DisableCurrentUserRun");
+            Apply(Registry.LocalMachine, "DisableLocalMachineRun");
+        }
+
+        private void Apply(RegistryKey root, string valueName)
+        {
+            try
+            {
+                using var key = root.CreateSubKey(PolicyPath);
+                if (key is null) return;
+                _saved.Add((root, valueName, key.GetValue(valueName)));
+                key.SetValue(valueName, 1, RegistryValueKind.DWord);
+            }
+            catch
+            {
+                // Best effort (e.g. if not elevated for HKLM).
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            foreach (var (root, name, prev) in _saved)
+            {
+                try
+                {
+                    using var key = root.OpenSubKey(PolicyPath, writable: true);
+                    if (key is null) continue;
+                    if (prev is null)
+                        key.DeleteValue(name, throwOnMissingValue: false);
+                    else
+                        key.SetValue(name, prev);
+                }
+                catch
+                {
+                    // Best effort.
+                }
+            }
+        }
+    }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        _startupGuard?.Dispose();
+        _startupGuard = null;
         _pipeHost.Dispose();
         _rdpHost.Dispose();
+        _lifecycleLock.Dispose();
     }
 }

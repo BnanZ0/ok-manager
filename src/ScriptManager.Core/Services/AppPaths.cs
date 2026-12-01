@@ -21,9 +21,11 @@ public sealed class AppPaths
         LogsDirectory = Path.Combine(BaseDirectory, "logs");
         StateFilePath = Path.Combine(BaseDirectory, "state.json");
         // Release builds publish the agent next to the app so both share one self-contained runtime;
-        // development builds copy it to agent\.
+        // development builds copy it to agent\. Check for the .dll as well so a stale .exe in the
+        // root output folder cannot shadow the valid agent\ copy.
         var publishedAgent = Path.Combine(BaseDirectory, "ScriptManager.Agent.exe");
-        AgentExecutablePath = File.Exists(publishedAgent)
+        var publishedAgentDll = Path.Combine(BaseDirectory, "ScriptManager.Agent.dll");
+        AgentExecutablePath = File.Exists(publishedAgent) && File.Exists(publishedAgentDll)
             ? publishedAgent
             : Path.Combine(BaseDirectory, "agent", "ScriptManager.Agent.exe");
     }

@@ -15,12 +15,17 @@ public static class ChildSessionProcessLauncher
     private const uint TOKEN_ASSIGN_PRIMARY = 0x0001;
     private const uint TOKEN_DUPLICATE = 0x0002;
     private const uint TOKEN_QUERY = 0x0008;
+    private const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
+    private const uint SE_PRIVILEGE_ENABLED = 0x00000002;
     private const uint MAXIMUM_ALLOWED = 0x02000000;
     private const int SecurityImpersonation = 2;
     private const int TokenPrimary = 1;
     private const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
     private const uint CREATE_NO_WINDOW = 0x08000000;
     private const uint LOGON_WITH_PROFILE = 0x00000001;
+    private const int TokenElevationType = 18;
+    private const int TokenLinkedToken = 19;
+    private const int TokenElevationTypeLimited = 3;
 
     public static (bool Success, int Pid, string Message) LaunchInSession(
         uint targetSessionId,
@@ -31,31 +36,187 @@ public static class ChildSessionProcessLauncher
         if (!File.Exists(executablePath))
             return (false, 0, $"未找到代理可执行文件: {executablePath}");
 
-        var anchorPid = FindInteractiveProcessInSession(targetSessionId);
-        if (anchorPid is null)
+        TryEnablePrivilege("SeDebugPrivilege");
+        TryEnablePrivilege("SeAssignPrimaryTokenPrivilege");
+        TryEnablePrivilege("SeIncreaseQuotaPrivilege");
+        TryEnablePrivilege("SeTcbPrivilege");
+
+        var commandLine = $"\"{executablePath}\" {arguments}".Trim();
+        var workDir = workingDirectory ?? Path.GetDirectoryName(executablePath) ?? Environment.CurrentDirectory;
+
+        // When running as SYSTEM (via one-shot Task Scheduler helper), WTSQueryUserToken is the
+        // official API to get the target session's user token directly.
+        if (WTSQueryUserToken(targetSessionId, out var wtsToken) && wtsToken != IntPtr.Zero)
+        {
+            try
+            {
+                var wtsResult = LaunchFromToken(wtsToken, targetSessionId, commandLine, workDir);
+                if (wtsResult.Success)
+                    return wtsResult;
+            }
+            finally
+            {
+                CloseHandle(wtsToken);
+            }
+        }
+
+        var anchorPids = FindInteractiveProcessesInSession(targetSessionId);
+        if (anchorPids.Count == 0)
             return (false, 0, $"在子会话 #{targetSessionId} 中尚未找到交互式桌面进程（explorer.exe/sihost.exe）。");
 
+        string lastError = "未尝试启动。";
+        foreach (var anchorPid in anchorPids)
+        {
+            var attempt = LaunchFromAnchorPid(anchorPid, targetSessionId, commandLine, workDir);
+            if (attempt.Success)
+                return attempt;
+            lastError = attempt.Message;
+        }
+
+        return (false, 0, lastError);
+    }
+
+    private static (bool Success, int Pid, string Message) LaunchFromAnchorPid(
+        int anchorPid,
+        uint targetSessionId,
+        string commandLine,
+        string workDir)
+    {
         IntPtr hProcess = IntPtr.Zero;
         IntPtr hToken = IntPtr.Zero;
-        IntPtr hPrimaryToken = IntPtr.Zero;
-        IntPtr envBlock = IntPtr.Zero;
 
         try
         {
-            hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)anchorPid.Value);
+            hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)anchorPid);
             if (hProcess == IntPtr.Zero)
-                return (false, 0, $"OpenProcess(PID {anchorPid.Value}) failed: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
+                return (false, 0, $"OpenProcess(PID {anchorPid}) failed: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
 
-            if (!OpenProcessToken(hProcess, TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY, out hToken))
-                return (false, 0, $"OpenProcessToken failed: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
+            if (!OpenProcessToken(hProcess, TOKEN_DUPLICATE | TOKEN_QUERY, out hToken))
+                return (false, 0, $"OpenProcessToken(PID {anchorPid}) failed: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
+
+            return LaunchFromToken(hToken, targetSessionId, commandLine, workDir);
+        }
+        finally
+        {
+            if (hToken != IntPtr.Zero) CloseHandle(hToken);
+            if (hProcess != IntPtr.Zero) CloseHandle(hProcess);
+        }
+    }
+
+    private static (bool Success, int Pid, string Message) LaunchFromToken(
+        IntPtr hToken,
+        uint targetSessionId,
+        string commandLine,
+        string workDir)
+    {
+        IntPtr hLinkedToken = IntPtr.Zero;
+        IntPtr hPrimaryToken = IntPtr.Zero;
+
+        try
+        {
+            // Anchor processes like explorer.exe (and WTSQueryUserToken) return a filtered (non-elevated)
+            // UAC token. Prefer its linked elevated token so scripts requiring Admin (and games running elevated)
+            // work inside the child session without UAC prompts or UIPI blocks.
+            if (TryGetLinkedElevatedToken(hToken, out hLinkedToken))
+            {
+                var elevatedResult = TryLaunchWithToken(hLinkedToken, targetSessionId, commandLine, workDir, elevated: true);
+                if (elevatedResult.Success)
+                    return elevatedResult;
+            }
 
             if (!DuplicateTokenEx(hToken, MAXIMUM_ALLOWED, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out hPrimaryToken))
                 return (false, 0, $"DuplicateTokenEx failed: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
 
-            CreateEnvironmentBlock(out envBlock, hPrimaryToken, false);
+            return TryLaunchWithToken(hPrimaryToken, targetSessionId, commandLine, workDir, elevated: false);
+        }
+        finally
+        {
+            if (hPrimaryToken != IntPtr.Zero) CloseHandle(hPrimaryToken);
+            if (hLinkedToken != IntPtr.Zero) CloseHandle(hLinkedToken);
+        }
+    }
 
-            var commandLine = $"\"{executablePath}\" {arguments}".Trim();
-            var workDir = workingDirectory ?? Path.GetDirectoryName(executablePath) ?? Environment.CurrentDirectory;
+    private static void TryEnablePrivilege(string privilegeName)
+    {
+        IntPtr hToken = IntPtr.Zero;
+        try
+        {
+            if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out hToken))
+                return;
+            if (!LookupPrivilegeValueW(null, privilegeName, out var luid))
+                return;
+            var tp = new TOKEN_PRIVILEGES
+            {
+                PrivilegeCount = 1,
+                Luid = luid,
+                Attributes = SE_PRIVILEGE_ENABLED
+            };
+            AdjustTokenPrivileges(hToken, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+        }
+        catch
+        {
+            // Best effort.
+        }
+        finally
+        {
+            if (hToken != IntPtr.Zero) CloseHandle(hToken);
+        }
+    }
+
+    private static bool TryGetLinkedElevatedToken(IntPtr hToken, out IntPtr hPrimaryElevatedToken)
+    {
+        hPrimaryElevatedToken = IntPtr.Zero;
+
+        var elevationTypeBuf = Marshal.AllocHGlobal(sizeof(int));
+        try
+        {
+            if (!GetTokenInformation(hToken, TokenElevationType, elevationTypeBuf, sizeof(int), out _))
+                return false;
+
+            var elevationType = Marshal.ReadInt32(elevationTypeBuf);
+            if (elevationType != TokenElevationTypeLimited)
+                return false;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(elevationTypeBuf);
+        }
+
+        var linkedSize = IntPtr.Size;
+        var linkedBuf = Marshal.AllocHGlobal(linkedSize);
+        IntPtr rawLinked = IntPtr.Zero;
+        try
+        {
+            if (!GetTokenInformation(hToken, TokenLinkedToken, linkedBuf, (uint)linkedSize, out _))
+                return false;
+
+            rawLinked = Marshal.ReadIntPtr(linkedBuf);
+            if (rawLinked == IntPtr.Zero)
+                return false;
+
+            if (DuplicateTokenEx(rawLinked, MAXIMUM_ALLOWED, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out hPrimaryElevatedToken))
+                return true;
+
+            return false;
+        }
+        finally
+        {
+            if (rawLinked != IntPtr.Zero) CloseHandle(rawLinked);
+            Marshal.FreeHGlobal(linkedBuf);
+        }
+    }
+
+    private static (bool Success, int Pid, string Message) TryLaunchWithToken(
+        IntPtr hPrimaryToken,
+        uint targetSessionId,
+        string commandLine,
+        string workDir,
+        bool elevated)
+    {
+        IntPtr envBlock = IntPtr.Zero;
+        try
+        {
+            CreateEnvironmentBlock(out envBlock, hPrimaryToken, false);
 
             var si = new STARTUPINFO
             {
@@ -63,7 +224,11 @@ public static class ChildSessionProcessLauncher
                 lpDesktop = @"winsta0\default"
             };
 
-            // Try CreateProcessAsUserW first (works when elevated with SeAssignPrimaryTokenPrivilege).
+            var suffix = elevated ? "（管理员）" : string.Empty;
+
+            // CreateProcessAsUserW honors the token's SessionId (requires SeAssignPrimaryTokenPrivilege,
+            // which SYSTEM has). Do NOT fall back to CreateProcessWithTokenW: Secondary Logon ignores the
+            // token's SessionId and starts the process in the caller's session, crashing with 0xc0000142.
             if (CreateProcessAsUserW(
                     hPrimaryToken,
                     null,
@@ -80,45 +245,23 @@ public static class ChildSessionProcessLauncher
                 var pid = pi.dwProcessId;
                 CloseHandle(pi.hThread);
                 CloseHandle(pi.hProcess);
-                return (true, pid, $"已在子会话 #{targetSessionId} 中启动代理进程（PID {pid}）。");
+                return (true, pid, $"已在子会话 #{targetSessionId} 中启动代理进程{suffix}（PID {pid}）。");
             }
 
             var errAsUser = Marshal.GetLastWin32Error();
-
-            // Fallback: CreateProcessWithTokenW (requires only SeImpersonatePrivilege, often available to Admin).
-            if (CreateProcessWithTokenW(
-                    hPrimaryToken,
-                    LOGON_WITH_PROFILE,
-                    null,
-                    commandLine,
-                    CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
-                    envBlock,
-                    workDir,
-                    ref si,
-                    out pi))
-            {
-                var pid = pi.dwProcessId;
-                CloseHandle(pi.hThread);
-                CloseHandle(pi.hProcess);
-                return (true, pid, $"已在子会话 #{targetSessionId} 中启动代理进程（PID {pid}）。");
-            }
-
-            var errWithToken = Marshal.GetLastWin32Error();
             return (false, 0,
-                $"无法在子会话 #{targetSessionId} 中启动代理（CreateProcessAsUser={errAsUser}, CreateProcessWithToken={errWithToken}），请以管理员身份运行。");
+                $"无法直接通过 CreateProcessAsUser 在子会话 #{targetSessionId} 中启动代理（错误码 {errAsUser}）。");
         }
         finally
         {
             if (envBlock != IntPtr.Zero) DestroyEnvironmentBlock(envBlock);
-            if (hPrimaryToken != IntPtr.Zero) CloseHandle(hPrimaryToken);
-            if (hToken != IntPtr.Zero) CloseHandle(hToken);
-            if (hProcess != IntPtr.Zero) CloseHandle(hProcess);
         }
     }
 
     /// <summary>
-    /// If not elevated, invokes an elevated one-shot helper of ScriptManager.App (--launch-child-agent)
-    /// to spawn the agent inside the target Child Session without installing any Windows Service.
+    /// Launches the agent into the target Child Session. When running as Administrator (not SYSTEM),
+    /// uses a temporary one-shot Task Scheduler task running as SYSTEM so CreateProcessAsUserW has
+    /// SeAssignPrimaryTokenPrivilege + SeTcbPrivilege without installing any permanent Windows Service.
     /// </summary>
     public static async Task<(bool Success, string Message)> LaunchWithElevationFallbackAsync(
         uint targetSessionId,
@@ -136,7 +279,11 @@ public static class ChildSessionProcessLauncher
 
         if (ChildSessionEnvironmentService.IsAdministrator())
         {
-            return (false, direct.Message);
+            return await LaunchViaOneShotSystemTaskAsync(
+                targetSessionId,
+                pipeName,
+                currentAppExePath,
+                cancellationToken).ConfigureAwait(false);
         }
 
         var psi = new ProcessStartInfo
@@ -169,8 +316,110 @@ public static class ChildSessionProcessLauncher
         }
     }
 
-    private static int? FindInteractiveProcessInSession(uint sessionId)
+    private static async Task<(bool Success, string Message)> LaunchViaOneShotSystemTaskAsync(
+        uint targetSessionId,
+        string pipeName,
+        string currentAppExePath,
+        CancellationToken cancellationToken)
     {
+        var taskName = $"OKManager_ChildAgent_{Guid.NewGuid():N}";
+        var xmlPath = Path.Combine(Path.GetTempPath(), $"{taskName}.xml");
+        var escapedExe = System.Security.SecurityElement.Escape(currentAppExePath);
+        var escapedArgs = System.Security.SecurityElement.Escape($"--launch-child-agent {targetSessionId} {pipeName}");
+        var escapedWorkDir = System.Security.SecurityElement.Escape(Path.GetDirectoryName(currentAppExePath) ?? Environment.CurrentDirectory);
+        var xml = $"""
+            <?xml version="1.0" encoding="UTF-16"?>
+            <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+              <Principals>
+                <Principal id="Author">
+                  <UserId>S-1-5-18</UserId>
+                  <RunLevel>HighestAvailable</RunLevel>
+                </Principal>
+              </Principals>
+              <Settings>
+                <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+                <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                <AllowHardTerminate>true</AllowHardTerminate>
+                <StartWhenAvailable>false</StartWhenAvailable>
+                <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+                <AllowStartOnDemand>true</AllowStartOnDemand>
+                <Enabled>true</Enabled>
+                <Hidden>true</Hidden>
+                <ExecutionTimeLimit>PT1M</ExecutionTimeLimit>
+              </Settings>
+              <Actions Context="Author">
+                <Exec>
+                  <Command>{escapedExe}</Command>
+                  <Arguments>{escapedArgs}</Arguments>
+                  <WorkingDirectory>{escapedWorkDir}</WorkingDirectory>
+                </Exec>
+              </Actions>
+            </Task>
+            """;
+        try
+        {
+            await File.WriteAllTextAsync(xmlPath, xml, System.Text.Encoding.Unicode, cancellationToken).ConfigureAwait(false);
+
+            var (createCode, createOut) = await RunSchtasksAsync(
+                $"/Create /TN \"{taskName}\" /XML \"{xmlPath}\" /F",
+                cancellationToken).ConfigureAwait(false);
+            if (createCode != 0)
+            {
+                return (false, $"创建一次性系统计划任务失败（退出码 {createCode}）: {createOut}");
+            }
+
+            var (runCode, runOut) = await RunSchtasksAsync(
+                $"/Run /TN \"{taskName}\"",
+                cancellationToken).ConfigureAwait(false);
+            if (runCode != 0)
+            {
+                return (false, $"触发一次性系统计划任务失败（退出码 {runCode}）: {runOut}");
+            }
+
+            return (true, $"已通过一次性系统任务在子会话 #{targetSessionId} 中启动管理员代理。");
+        }
+        finally
+        {
+            try { File.Delete(xmlPath); } catch { }
+            try
+            {
+                // Give Task Scheduler a moment to launch the process before deleting the task definition.
+                await Task.Delay(1500, CancellationToken.None).ConfigureAwait(false);
+                await RunSchtasksAsync($"/Delete /TN \"{taskName}\" /F", CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best effort cleanup.
+            }
+        }
+    }
+
+    private static async Task<(int ExitCode, string Output)> RunSchtasksAsync(string arguments, CancellationToken ct)
+    {
+        using var proc = new Process
+        {
+            StartInfo = new ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                Arguments = arguments,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            }
+        };
+        proc.Start();
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
+        var stderrTask = proc.StandardError.ReadToEndAsync(ct);
+        await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+        var output = (await stdoutTask.ConfigureAwait(false) + " " + await stderrTask.ConfigureAwait(false)).Trim();
+        return (proc.ExitCode, output);
+    }
+
+    private static List<int> FindInteractiveProcessesInSession(uint sessionId)
+    {
+        var pids = new List<int>();
         string[] preferred = ["explorer", "sihost", "ctfmon", "taskhostw"];
         foreach (var name in preferred)
         {
@@ -180,7 +429,7 @@ public static class ChildSessionProcessLauncher
                 {
                     if ((uint)proc.SessionId == sessionId)
                     {
-                        return proc.Id;
+                        pids.Add(proc.Id);
                     }
                 }
                 catch
@@ -194,7 +443,7 @@ public static class ChildSessionProcessLauncher
             }
         }
 
-        return null;
+        return pids;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -229,12 +478,57 @@ public static class ChildSessionProcessLauncher
         public int dwThreadId;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LUID
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TOKEN_PRIVILEGES
+    {
+        public uint PrivilegeCount;
+        public LUID Luid;
+        public uint Attributes;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool LookupPrivilegeValueW(string? lpSystemName, string lpName, out LUID lpLuid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AdjustTokenPrivileges(
+        IntPtr tokenHandle,
+        [MarshalAs(UnmanagedType.Bool)] bool disableAllPrivileges,
+        ref TOKEN_PRIVILEGES newState,
+        uint bufferLength,
+        IntPtr previousState,
+        IntPtr returnLength);
+
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WTSQueryUserToken(uint sessionId, out IntPtr phToken);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(
+        IntPtr tokenHandle,
+        int tokenInformationClass,
+        IntPtr tokenInformation,
+        uint tokenInformationLength,
+        out uint returnLength);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -33,6 +33,7 @@ public sealed class AgentMessage
     public string? Executable { get; set; }
     public string? Arguments { get; set; }
     public string? WorkingDirectory { get; set; }
+    public string? OutputEncoding { get; set; }
     public bool RequiresAdmin { get; set; }
     public LogLevelKind LogLevel { get; set; } = LogLevelKind.Info;
     public string? LogSource { get; set; }

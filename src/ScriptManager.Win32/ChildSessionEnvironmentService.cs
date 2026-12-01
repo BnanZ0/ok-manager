@@ -95,6 +95,18 @@ public sealed class ChildSessionEnvironmentService
         return null;
     }
 
+    public static bool TryLogoffSession(uint sessionId, bool wait = false)
+    {
+        try
+        {
+            return WTSLogoffSession(IntPtr.Zero, (int)sessionId, wait);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Performs the privileged repair operations directly. Must be called from an elevated process.
     /// </summary>
@@ -244,4 +256,8 @@ public sealed class ChildSessionEnvironmentService
     [DllImport("wtsapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool WTSGetChildSessionId(out uint pSessionId);
+
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WTSLogoffSession(IntPtr hServer, int sessionId, [MarshalAs(UnmanagedType.Bool)] bool bWait);
 }

@@ -151,8 +151,14 @@ internal static class Program
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                CreateNoWindow = false
+                CreateNoWindow = true
             };
+
+            if (ResolveOutputEncoding(request.OutputEncoding) is { } encoding)
+            {
+                psi.StandardOutputEncoding = encoding;
+                psi.StandardErrorEncoding = encoding;
+            }
 
             var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
             managed.Process = process;
@@ -376,6 +382,22 @@ internal static class Program
         finally
         {
             WriteLock.Release();
+        }
+    }
+
+    private static Encoding? ResolveOutputEncoding(string? encodingName)
+    {
+        if (string.IsNullOrWhiteSpace(encodingName))
+            return null;
+
+        try
+        {
+            var encoding = Encoding.GetEncoding(encodingName.Trim());
+            return encoding.CodePage == 65001 ? new UTF8Encoding(false) : encoding;
+        }
+        catch (ArgumentException)
+        {
+            return null;
         }
     }
 

@@ -7,6 +7,7 @@ public interface IChildSessionController
     ChildSessionConnectionState ConnectionState { get; }
     bool IsAgentConnected { get; }
     Task EnsureConnectedWithAgentAsync(CancellationToken cancellationToken = default);
+    Task DisconnectAsync();
 }
 
 /// <summary>

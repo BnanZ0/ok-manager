@@ -327,13 +327,25 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (!item.CanStart) return;
 
-        var modeText = ScriptItemViewModel.FormatSessionMode(item.SelectedSessionMode);
+        var mode = item.SelectedSessionMode;
+        var modeText = ScriptItemViewModel.FormatSessionMode(mode);
         item.RunState = ScriptRunState.Running;
         item.StatusMessage = $"正在{modeText}中运行...";
         StatusBarText = $"已启动「{item.Name}」（{modeText}）。";
 
-        var result = await _coordinator.RunAsync(item.Manifest, item.SelectedSessionMode);
-        await ScriptsVm.RecordReportAsync(item, result.ReportPath);
+        ScriptRunResult result;
+        try
+        {
+            result = await _coordinator.RunAsync(item.Manifest, mode);
+            await ScriptsVm.RecordReportAsync(item, result.ReportPath);
+        }
+        finally
+        {
+            if (mode == ExecutionSessionMode.ChildSession && !QueueVm.IsQueueRunning && !_pipeHost.HasRunningScripts)
+            {
+                await DisconnectChildSessionAsync();
+            }
+        }
 
         item.RunState = result.ErrorMessage is not null ? ScriptRunState.Error : ScriptRunState.Idle;
         item.StatusMessage = result.WasCancelled
@@ -363,6 +375,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _queueCts = new CancellationTokenSource();
         var ct = _queueCts.Token;
         var failed = false;
+        var usedChildSession = false;
 
         foreach (var script in ScriptsVm.Scripts) script.QueueStatus = null;
         foreach (var script in queued) script.QueueStatus = QueueItemStatus.Pending;
@@ -371,8 +384,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             QueueVm.QueueStatusText = $"正在执行队列，共 {queued.Count} 个项目...";
 
-            foreach (var script in queued)
+            for (var i = 0; i < queued.Count; i++)
             {
+                var script = queued[i];
                 if (ct.IsCancellationRequested)
                 {
                     script.QueueStatus = QueueItemStatus.Cancelled;
@@ -391,6 +405,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 var task = script.QueueTask;
                 var resize = script.QueueResize;
                 var mode = script.SelectedSessionMode;
+                if (mode == ExecutionSessionMode.ChildSession)
+                {
+                    usedChildSession = true;
+                }
                 var modeText = ScriptItemViewModel.FormatSessionMode(mode);
                 var taskText = task is null ? string.Empty
                     : resize is null ? $"任务 {task.ClassName}，" : $"任务 {task.ClassName}，分辨率 {resize}，";
@@ -433,6 +451,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                         break;
                     }
                 }
+
+                if (usedChildSession &&
+                    !queued.Skip(i + 1).Any(s => s.SelectedSessionMode == ExecutionSessionMode.ChildSession) &&
+                    !_pipeHost.HasRunningScripts)
+                {
+                    await DisconnectChildSessionAsync();
+                    usedChildSession = false;
+                }
             }
 
             // Projects not reached after a stop or an error.
@@ -451,6 +477,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
         finally
         {
+            if (usedChildSession && !_pipeHost.HasRunningScripts)
+            {
+                await DisconnectChildSessionAsync();
+            }
+
             QueueVm.IsQueueRunning = false;
             _queueCts?.Dispose();
             _queueCts = null;

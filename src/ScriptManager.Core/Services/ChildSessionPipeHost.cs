@@ -131,6 +131,7 @@ public sealed class ChildSessionPipeHost : IDisposable
                 Executable = executablePath,
                 Arguments = arguments,
                 WorkingDirectory = workingDirectory,
+                OutputEncoding = manifest.OutputEncoding,
                 RequiresAdmin = manifest.RequiresAdmin,
                 CaptureDirectory = capture?.FramesDirectory,
                 CaptureIntervalMs = capture is null ? 0 : (int)capture.Interval.TotalMilliseconds,
@@ -159,6 +160,7 @@ public sealed class ChildSessionPipeHost : IDisposable
     }
 
     public bool IsScriptRunning(string scriptId) => _pendingRuns.ContainsKey(scriptId);
+    public bool HasRunningScripts => !_pendingRuns.IsEmpty;
 
     public async Task StopScriptAsync(string scriptId, CancellationToken cancellationToken = default)
     {

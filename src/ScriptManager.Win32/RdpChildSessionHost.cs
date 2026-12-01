@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using ScriptManager.Core.Models;
@@ -132,15 +134,19 @@ public sealed class RdpChildSessionHost : IDisposable
 
             var clsid = ResolveBestRdpClsid();
             _form = new RdpHostForm(clsid);
+            _form.DiagnosticLog += msg => UpdateState(State, msg);
             _form.RdpConnected += () => UpdateState(ChildSessionConnectionState.Connected, "本地回环 RDP 子会话已连接。");
             _form.RdpLoginComplete += () => UpdateState(ChildSessionConnectionState.Connected, "子会话桌面已就绪。");
-            _form.RdpDisconnected += reason =>
+            _form.RdpDisconnected += (reason, extReason, desc) =>
             {
                 IsPreviewVisible = false;
                 PreviewVisibilityChanged?.Invoke(false);
+                var detail = string.IsNullOrWhiteSpace(desc)
+                    ? $"错误码 {reason} / 扩展码 {extReason}"
+                    : $"错误码 {reason} / 扩展码 {extReason}: {desc}";
                 var msg = _isDisconnecting
                     ? "子会话已断开连接。"
-                    : $"子会话已断开（错误码 {reason}）。";
+                    : $"子会话已断开（{detail}）。";
                 UpdateState(ChildSessionConnectionState.Disconnected, msg);
             };
             _form.RdpFatalError += code =>
@@ -235,32 +241,40 @@ public sealed class RdpChildSessionHost : IDisposable
     [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
     private interface IMsTscAxEvents
     {
+        [DispId(1)] void OnConnecting();
         [DispId(2)] void OnConnected();
         [DispId(3)] void OnLoginComplete();
         [DispId(4)] void OnDisconnected(int discReason);
         [DispId(10)] void OnFatalError(int errorCode);
+        [DispId(18)] void OnAuthenticationWarningDisplayed();
     }
 
     [ClassInterface(ClassInterfaceType.None)]
     private sealed class RdpEventSink : IMsTscAxEvents
     {
+        private readonly Action _onConnecting;
         private readonly Action _onConnected;
         private readonly Action _onLoginComplete;
         private readonly Action<int> _onDisconnected;
         private readonly Action<int> _onFatalError;
+        private readonly Action _onAuthWarning;
 
-        public RdpEventSink(Action onConnected, Action onLoginComplete, Action<int> onDisconnected, Action<int> onFatalError)
+        public RdpEventSink(Action onConnecting, Action onConnected, Action onLoginComplete, Action<int> onDisconnected, Action<int> onFatalError, Action onAuthWarning)
         {
+            _onConnecting = onConnecting;
             _onConnected = onConnected;
             _onLoginComplete = onLoginComplete;
             _onDisconnected = onDisconnected;
             _onFatalError = onFatalError;
+            _onAuthWarning = onAuthWarning;
         }
 
+        public void OnConnecting() => _onConnecting();
         public void OnConnected() => _onConnected();
         public void OnLoginComplete() => _onLoginComplete();
         public void OnDisconnected(int discReason) => _onDisconnected(discReason);
         public void OnFatalError(int errorCode) => _onFatalError(errorCode);
+        public void OnAuthenticationWarningDisplayed() => _onAuthWarning();
     }
 
     private sealed class RdpAxHost : AxHost
@@ -310,9 +324,10 @@ public sealed class RdpChildSessionHost : IDisposable
         private System.Drawing.Point _lastVisibleLocation = new(80, 80);
         private System.Drawing.Size _lastVisibleSize = new(1280, 760);
 
+        public event Action<string>? DiagnosticLog;
         public event Action? RdpConnected;
         public event Action? RdpLoginComplete;
-        public event Action<int>? RdpDisconnected;
+        public event Action<int, int, string>? RdpDisconnected;
         public event Action<int>? RdpFatalError;
         public event Action? UserHidPreview;
 
@@ -335,10 +350,24 @@ public sealed class RdpChildSessionHost : IDisposable
             ((System.ComponentModel.ISupportInitialize)_axHost).EndInit();
 
             _eventSink = new RdpEventSink(
+                () => DiagnosticLog?.Invoke("RDP 事件: OnConnecting"),
                 () => RdpConnected?.Invoke(),
                 () => RdpLoginComplete?.Invoke(),
-                reason => RdpDisconnected?.Invoke(reason),
-                code => RdpFatalError?.Invoke(code));
+                reason =>
+                {
+                    int extReason = 0;
+                    string desc = string.Empty;
+                    try
+                    {
+                        dynamic rdp = _axHost.Ocx;
+                        extReason = (int)rdp.ExtendedDisconnectReason;
+                        desc = (string)rdp.GetErrorDescription((uint)reason, (uint)extReason);
+                    }
+                    catch { }
+                    RdpDisconnected?.Invoke(reason, extReason, desc);
+                },
+                code => RdpFatalError?.Invoke(code),
+                () => DiagnosticLog?.Invoke("RDP 事件: OnAuthenticationWarningDisplayed"));
 
             FormClosing += (_, e) =>
             {
@@ -362,11 +391,18 @@ public sealed class RdpChildSessionHost : IDisposable
 
             dynamic rdp = _axHost.Ocx;
 
+            EnsureLocalhostRdpCertificateTrusted();
+
             // Enable Child Session loopback mode via official IMsRdpExtendedSettings interface.
             if (rdp is IMsRdpExtendedSettings extended)
             {
                 object enableChild = true;
                 extended.set_Property("ConnectToChildSession", ref enableChild);
+                DiagnosticLog?.Invoke("已设置 ConnectToChildSession = true。");
+            }
+            else
+            {
+                DiagnosticLog?.Invoke("警告: RDP 控件未实现 IMsRdpExtendedSettings。");
             }
 
             rdp.Server = "localhost";
@@ -374,19 +410,22 @@ public sealed class RdpChildSessionHost : IDisposable
             rdp.DesktopHeight = height;
             rdp.ColorDepth = 32;
 
+            TryApplySavedLoopbackCredentials(rdp);
+
             try
             {
                 dynamic adv = rdp.AdvancedSettings9;
                 adv.EnableCredSspSupport = true;
-                adv.NegotiateSecurityLayer = true;
+                adv.AuthenticationLevel = 0u;
                 adv.SmartSizing = true;
                 adv.RedirectDrives = false;
                 adv.RedirectPrinters = false;
                 adv.AudioRedirectionMode = 2; // Do not play audio
             }
-            catch
+            catch (Exception ex)
             {
-                // Fallback to AdvancedSettings2 if older mstscax version.
+                DiagnosticLog?.Invoke($"配置 AdvancedSettings9 失败: {ex.Message}");
+                // Fallback to AdvancedSettings7/2 if older mstscax version.
                 try
                 {
                     dynamic adv2 = rdp.AdvancedSettings2;
@@ -396,6 +435,140 @@ public sealed class RdpChildSessionHost : IDisposable
             }
 
             rdp.Connect();
+        }
+
+        /// <summary>
+        /// Reads saved local RDP credentials from Windows Credential Manager (if present) so
+        /// accounts signed in with Windows Hello / PIN can connect to the Child Session unattended.
+        /// </summary>
+        private void TryApplySavedLoopbackCredentials(dynamic rdp)
+        {
+            string[] targets = ["TERMSRV/localhost", "ok-script/child-session/localhost"];
+            foreach (var target in targets)
+            {
+                if (!TryReadGenericCredential(target, out var userName, out var password))
+                    continue;
+
+                if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrEmpty(password))
+                    continue;
+
+                try
+                {
+                    var sep = userName.IndexOf('\\');
+                    if (sep > 0 && sep < userName.Length - 1)
+                    {
+                        rdp.Domain = userName[..sep];
+                        rdp.UserName = userName[(sep + 1)..];
+                    }
+                    else
+                    {
+                        rdp.UserName = userName;
+                    }
+
+                    dynamic adv2 = rdp.AdvancedSettings2;
+                    adv2.ClearTextPassword = password;
+                    DiagnosticLog?.Invoke($"已从 Windows 凭据管理器加载本地子会话凭据（{target}）。");
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    DiagnosticLog?.Invoke($"应用已保存凭据失败（忽略）: {ex.Message}");
+                }
+            }
+        }
+
+        private static bool TryReadGenericCredential(string target, out string userName, out string password)
+        {
+            userName = string.Empty;
+            password = string.Empty;
+
+            const uint CRED_TYPE_GENERIC = 1;
+            const uint CRED_TYPE_DOMAIN_PASSWORD = 2;
+
+            foreach (var credType in new[] { CRED_TYPE_GENERIC, CRED_TYPE_DOMAIN_PASSWORD })
+            {
+                if (!CredReadW(target, credType, 0, out var credPtr) || credPtr == IntPtr.Zero)
+                    continue;
+
+                try
+                {
+                    var cred = Marshal.PtrToStructure<CREDENTIAL>(credPtr);
+                    userName = cred.UserName ?? string.Empty;
+                    if (cred.CredentialBlob != IntPtr.Zero && cred.CredentialBlobSize > 0)
+                    {
+                        var bytes = new byte[cred.CredentialBlobSize];
+                        Marshal.Copy(cred.CredentialBlob, bytes, 0, bytes.Length);
+                        // Windows Credential Manager stores Generic/Domain passwords as UTF-16LE (or UTF-8 if odd length).
+                        password = (bytes.Length % 2 == 0)
+                            ? System.Text.Encoding.Unicode.GetString(bytes).TrimEnd('\0')
+                            : System.Text.Encoding.UTF8.GetString(bytes).TrimEnd('\0');
+                    }
+                    return !string.IsNullOrWhiteSpace(userName) && !string.IsNullOrEmpty(password);
+                }
+                finally
+                {
+                    CredFree(credPtr);
+                }
+            }
+
+            return false;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct CREDENTIAL
+        {
+            public uint Flags;
+            public uint Type;
+            public string? TargetName;
+            public string? Comment;
+            public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten;
+            public uint CredentialBlobSize;
+            public IntPtr CredentialBlob;
+            public uint Persist;
+            public uint AttributeCount;
+            public IntPtr Attributes;
+            public string? TargetAlias;
+            public string? UserName;
+        }
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CredReadW(string target, uint type, uint reservedFlag, out IntPtr credentialPtr);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern void CredFree(IntPtr buffer);
+
+        /// <summary>
+        /// Pre-trusts this machine's own Remote Desktop TLS certificate for loopback "localhost"
+        /// so CredSSP does not block unattended Child Session startup with a hidden cert warning.
+        /// </summary>
+        private void EnsureLocalhostRdpCertificateTrusted()
+        {
+            try
+            {
+                using var store = new X509Store("Remote Desktop", StoreLocation.LocalMachine);
+                store.Open(OpenFlags.ReadOnly);
+                var cert = store.Certificates
+                    .Cast<X509Certificate2>()
+                    .OrderByDescending(c => c.NotAfter)
+                    .FirstOrDefault();
+                if (cert is null) return;
+
+                var hash = cert.GetCertHash(HashAlgorithmName.SHA256);
+                using var key = Registry.CurrentUser.CreateSubKey(
+                    @"Software\Microsoft\Terminal Server Client\Servers\localhost");
+                if (key is null) return;
+
+                if (key.GetValue("CertHash") is byte[] existing && existing.SequenceEqual(hash))
+                    return;
+
+                key.SetValue("CertHash", hash, RegistryValueKind.Binary);
+                DiagnosticLog?.Invoke("已为本机回环 RDP 信任本地远程桌面证书。");
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog?.Invoke($"预信任本地 RDP 证书失败（忽略）: {ex.Message}");
+            }
         }
 
         public void DisconnectChildSession()
