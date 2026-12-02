@@ -50,3 +50,6 @@ Desktop.ini
 
 # Release packages (tools/build-release.ps1)
 dist/
+
+# Local design drafts
+/design/

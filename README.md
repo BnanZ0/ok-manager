@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="design/icon/ok-manager.svg" width="160" alt="OK脚本管家图标">
+<img src="docs/images/ok-manager.svg" width="160" alt="OK脚本管家图标">
 
 # OK脚本管家（OK-Manager）
 
