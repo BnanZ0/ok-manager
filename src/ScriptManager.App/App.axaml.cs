@@ -1,13 +1,24 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform;
+using Avalonia.Threading;
 using ScriptManager.App.ViewModels;
 using ScriptManager.App.Views;
+using ScriptManager.Core.Localization;
 
 namespace ScriptManager.App;
 
 public partial class App : Application
 {
+    private TrayIcon? _trayIcon;
+    private NativeMenuItem? _showMenuItem;
+    private NativeMenuItem? _startQueueMenuItem;
+    private NativeMenuItem? _stopQueueMenuItem;
+    private NativeMenuItem? _exitMenuItem;
+    private bool _isExiting;
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -23,8 +34,24 @@ public partial class App : Application
                 DataContext = mainVm,
             };
 
+            desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+            SetupTrayIcon(desktop, mainWindow, mainVm);
+
+            mainWindow.Closing += (_, e) =>
+            {
+                if (!_isExiting && e.CloseReason == WindowCloseReason.WindowClosing)
+                {
+                    e.Cancel = true;
+                    mainWindow.Hide();
+                }
+            };
+
             desktop.ShutdownRequested += (_, _) =>
             {
+                _isExiting = true;
+                Loc.LanguageChanged -= OnLanguageChanged;
+                DisposeTrayIcon();
                 try
                 {
                     Task.WhenAny(mainVm.ShutdownAsync(), Task.Delay(TimeSpan.FromSeconds(8)))
@@ -46,8 +73,11 @@ public partial class App : Application
             var runQueue = desktop.Args is { Length: > 0 } args &&
                 args.Any(a => string.Equals(a, "--run-queue", StringComparison.OrdinalIgnoreCase));
 
+            var initialized = false;
             mainWindow.Opened += async (_, _) =>
             {
+                if (initialized) return;
+                initialized = true;
                 await mainVm.InitializeAsync();
                 if (runQueue)
                 {
@@ -57,5 +87,132 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private void SetupTrayIcon(
+        IClassicDesktopStyleApplicationLifetime desktop,
+        MainWindow mainWindow,
+        MainViewModel mainVm)
+    {
+        void ShowMainWindow()
+        {
+            if (!mainWindow.IsVisible)
+                mainWindow.Show();
+            if (mainWindow.WindowState == WindowState.Minimized)
+                mainWindow.WindowState = WindowState.Normal;
+            mainWindow.Activate();
+        }
+
+        _showMenuItem = new NativeMenuItem(Loc.Get("Tray_ShowWindow"));
+        _showMenuItem.Click += (_, _) => ShowMainWindow();
+
+        _startQueueMenuItem = new NativeMenuItem(Loc.Get("Tray_StartQueue"))
+        {
+            IsEnabled = mainVm.QueueVm.CanStartQueue
+        };
+        _startQueueMenuItem.Click += async (_, _) =>
+        {
+            if (mainVm.QueueVm.CanStartQueue)
+            {
+                await mainVm.QueueVm.StartQueueCommand.ExecuteAsync(null);
+            }
+        };
+
+        _stopQueueMenuItem = new NativeMenuItem(Loc.Get("Tray_StopQueue"))
+        {
+            IsEnabled = mainVm.QueueVm.IsQueueRunning
+        };
+        _stopQueueMenuItem.Click += async (_, _) =>
+        {
+            if (mainVm.QueueVm.IsQueueRunning)
+            {
+                await mainVm.QueueVm.StopQueueCommand.ExecuteAsync(null);
+            }
+        };
+
+        _exitMenuItem = new NativeMenuItem(Loc.Get("Tray_Exit"));
+        _exitMenuItem.Click += (_, _) =>
+        {
+            _isExiting = true;
+            desktop.Shutdown();
+        };
+
+        var menu = new NativeMenu();
+        menu.Add(_showMenuItem);
+        menu.Add(new NativeMenuItemSeparator());
+        menu.Add(_startQueueMenuItem);
+        menu.Add(_stopQueueMenuItem);
+        menu.Add(new NativeMenuItemSeparator());
+        menu.Add(_exitMenuItem);
+
+        WindowIcon? trayWindowIcon = null;
+        try
+        {
+            using var iconStream = AssetLoader.Open(new Uri("avares://ScriptManager.App/Assets/ok-manager.ico"));
+            trayWindowIcon = new WindowIcon(iconStream);
+        }
+        catch
+        {
+            // Fallback to no explicit icon if asset cannot be loaded.
+        }
+
+        _trayIcon = new TrayIcon
+        {
+            Icon = trayWindowIcon,
+            ToolTipText = Loc.AppName,
+            Menu = menu,
+            IsVisible = true
+        };
+        _trayIcon.Clicked += (_, _) => ShowMainWindow();
+
+        TrayIcon.SetIcons(this, new TrayIcons { _trayIcon });
+
+        mainVm.QueueVm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(QueueViewModel.CanStartQueue) or nameof(QueueViewModel.IsQueueRunning))
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_startQueueMenuItem is not null)
+                        _startQueueMenuItem.IsEnabled = mainVm.QueueVm.CanStartQueue;
+                    if (_stopQueueMenuItem is not null)
+                        _stopQueueMenuItem.IsEnabled = mainVm.QueueVm.IsQueueRunning;
+                });
+            }
+        };
+
+        Loc.LanguageChanged += OnLanguageChanged;
+    }
+
+    private void OnLanguageChanged(AppLanguage _)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_trayIcon is not null)
+                _trayIcon.ToolTipText = Loc.AppName;
+            if (_showMenuItem is not null)
+                _showMenuItem.Header = Loc.Get("Tray_ShowWindow");
+            if (_startQueueMenuItem is not null)
+                _startQueueMenuItem.Header = Loc.Get("Tray_StartQueue");
+            if (_stopQueueMenuItem is not null)
+                _stopQueueMenuItem.Header = Loc.Get("Tray_StopQueue");
+            if (_exitMenuItem is not null)
+                _exitMenuItem.Header = Loc.Get("Tray_Exit");
+        });
+    }
+
+    private void DisposeTrayIcon()
+    {
+        if (_trayIcon is null) return;
+        try
+        {
+            _trayIcon.IsVisible = false;
+            _trayIcon.Dispose();
+        }
+        catch
+        {
+            // Ignore disposal errors during shutdown.
+        }
+        _trayIcon = null;
     }
 }

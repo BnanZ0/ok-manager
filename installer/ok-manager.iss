@@ -99,6 +99,10 @@ Name: "{autodesktop}\{cm:LocalizedAppName}"; Filename: "{app}\{#AppExe}"; Workin
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{cm:LocalizedAppName}}"; Flags: nowait postinstall skipifsilent shellexec
 
+[UninstallRun]
+; Remove Windows auto-start scheduled task if registered.
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""OK-Manager-AutoStart"" /F"; Flags: runhidden; RunOnceId: "RemoveAutoStartTask"
+
 [UninstallDelete]
 ; Leftovers of in-app updates. User data (installed\, downloads\, logs\, state.json) is kept.
 Type: files; Name: "{app}\*.old"

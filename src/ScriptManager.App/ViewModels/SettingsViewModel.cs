@@ -34,6 +34,7 @@ public partial class SettingsViewModel : ViewModelBase
         _stateStore = stateStore;
         _appState = appState;
         _updateService = updateService;
+        _autoStartWithWindows = appState.AutoStartWithWindows;
         _autoCheckAppUpdate = appState.AutoCheckAppUpdate;
         _runReportEnabled = appState.RunReportEnabled;
 
@@ -167,6 +168,7 @@ public partial class SettingsViewModel : ViewModelBase
         _isRefreshingLocale = true;
         try
         {
+            AutoStartWithWindows = _appState.AutoStartWithWindows;
             AutoCheckAppUpdate = _appState.AutoCheckAppUpdate;
             RunReportEnabled = _appState.RunReportEnabled;
             SelectedDailyResetHour = Closest(DailyResetHourOptions, DailyResetSchedule.NormalizeResetHour(_appState.DailyResetHour));
@@ -273,6 +275,15 @@ public partial class SettingsViewModel : ViewModelBase
 
     public string CurrentVersionText => Loc.Format("Settings_CurrentVersion", AppUpdateService.CurrentVersion);
 
+    /// <summary>Raised when the user toggles Start with Windows.</summary>
+    public event Func<bool, Task<(bool Success, string? ErrorMessage)>>? AutoStartChanged;
+
+    [ObservableProperty]
+    private bool _autoStartWithWindows;
+
+    [ObservableProperty]
+    private string _autoStartError = string.Empty;
+
     [ObservableProperty]
     private bool _autoCheckAppUpdate;
 
@@ -370,6 +381,22 @@ public partial class SettingsViewModel : ViewModelBase
         _appState.DailyResetHour = value.Value;
         await _stateStore.SaveAsync(_appState);
         DailyResetHourChanged?.Invoke(value.Value);
+    }
+
+    async partial void OnAutoStartWithWindowsChanged(bool value)
+    {
+        if (_isRefreshingLocale || _appState.AutoStartWithWindows == value) return;
+        AutoStartError = string.Empty;
+        _appState.AutoStartWithWindows = value;
+        await _stateStore.SaveAsync(_appState);
+        if (AutoStartChanged is not null)
+        {
+            var (success, error) = await AutoStartChanged(value);
+            if (!success && !string.IsNullOrWhiteSpace(error))
+            {
+                AutoStartError = Loc.Format("Settings_AutoStartSyncFailed", error);
+            }
+        }
     }
 
     async partial void OnAutoCheckAppUpdateChanged(bool value)

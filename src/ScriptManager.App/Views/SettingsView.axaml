@@ -61,6 +61,27 @@
                 </StackPanel>
             </Border>
 
+            <!-- 开机自启动 -->
+            <Border Classes="card">
+                <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding [Settings_AutoStartTitle], Source={x:Static loc:Loc.Instance}}" Classes="section-title" />
+                            <TextBlock Text="{Binding [Settings_AutoStartDesc], Source={x:Static loc:Loc.Instance}}"
+                                       Classes="muted" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <CheckBox Grid.Column="1"
+                                  Content="{Binding [Common_Enable], Source={x:Static loc:Loc.Instance}}"
+                                  VerticalAlignment="Center"
+                                  IsChecked="{Binding AutoStartWithWindows}" />
+                    </Grid>
+                    <Border IsVisible="{Binding AutoStartError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                            Background="#33DC2626" CornerRadius="6" Padding="10,6">
+                        <TextBlock Text="{Binding AutoStartError}" FontSize="12" TextWrapping="Wrap" />
+                    </Border>
+                </StackPanel>
+            </Border>
+
             <!-- 界面语言 -->
             <Border Classes="card">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">

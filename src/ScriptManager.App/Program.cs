@@ -3,6 +3,8 @@ using ScriptManager.App.Services;
 using ScriptManager.Core.Services;
 using ScriptManager.Win32;
 using System;
+using System.Diagnostics;
+using System.Linq;
 
 namespace ScriptManager.App;
 
@@ -51,6 +53,23 @@ sealed class Program
             }
         }
 
+        // Started by Windows logon auto-start: never run inside a Windows Child Session,
+        // if another instance is already running in another session, or if disabled in config.
+        if (args.Any(a => string.Equals(a, WindowsStartupService.AutoStartArgument, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (ChildSessionEnvironmentService.IsCurrentProcessInChildSession() ||
+                IsAnotherInstanceRunningInAnotherSession())
+            {
+                return 0;
+            }
+
+            var state = new StateStoreService(new AppPaths()).Load();
+            if (!state.AutoStartWithWindows)
+            {
+                return 0;
+            }
+        }
+
         // Started by the in-app updater: wait for the previous instance to exit before taking over.
         if (args.Length >= 2 &&
             string.Equals(args[0], AppRestart.WaitPidArgument, StringComparison.OrdinalIgnoreCase) &&
@@ -73,4 +92,28 @@ sealed class Program
 #endif
             .WithInterFont()
             .LogToTrace();
+
+    private static bool IsAnotherInstanceRunningInAnotherSession()
+    {
+        try
+        {
+            using var current = Process.GetCurrentProcess();
+            var others = Process.GetProcessesByName(current.ProcessName);
+            try
+            {
+                return others.Any(p => p.Id != current.Id && p.SessionId != current.SessionId);
+            }
+            finally
+            {
+                foreach (var p in others)
+                {
+                    p.Dispose();
+                }
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
 }

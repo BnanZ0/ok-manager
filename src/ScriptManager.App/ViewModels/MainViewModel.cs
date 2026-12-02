@@ -35,10 +35,16 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly GameDiscoveryService _gameDiscovery;
     private readonly RunHistoryStoreService _runHistoryStore;
     private readonly ScriptRunAdapterRegistry _runAdapters = new();
+    private readonly WindowsStartupService _windowsStartupService = new();
+    private readonly DateTimeOffset _appStartedAt = DateTimeOffset.Now;
 
     private CancellationTokenSource? _queueCts;
     private DispatcherTimer? _dayRolloverTimer;
+    private DispatcherTimer? _autoRunTimer;
     private DateOnly _lastLogicalDate;
+    private bool _allowOnStartAutoRun = true;
+    private bool _isAutoRunCheckActive;
+    private bool _shutdownPending;
     private Task? _initializeTask;
     private bool _disposed;
 
@@ -176,6 +182,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             AppState.CopyFrom(loadedState);
             SettingsVm.ApplyLoadedState();
             ChildSessionVm.ApplyLoadedState();
+            QueueVm.ApplyLoadedState(AppState.QueueAutoRunMode, AppState.ShutdownAfterQueue);
             ScriptsVm.ApplyManifests(manifestResult);
 
             foreach (var script in ScriptsVm.Scripts)
@@ -196,11 +203,46 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             RunMonitor.DeleteExpiredReports(paths);
             _runHistoryStore.PruneExpired();
         }); // also after each run
-        _ = ReportsVm.RefreshAsync();
+        _ = SyncWindowsStartupInBackgroundAsync();
+        _ = InitializeReportsAndAutoRunAsync();
         _ = RunStartupDiscoveryAsync(manifestResult.Manifests);
         _ = RefreshChildEnvironmentAsync();
         _ = EmulatorVm.RefreshAsync();
         _ = SettingsVm.CheckOnStartupAsync();
+    }
+
+    private async Task SyncWindowsStartupInBackgroundAsync()
+    {
+        if (ChildSessionEnvironmentService.IsCurrentProcessInChildSession())
+            return;
+
+        var enabled = AppState.AutoStartWithWindows;
+        var (success, error) = await Task.Run(() => _windowsStartupService.Sync(enabled)).ConfigureAwait(false);
+        if (!success && !string.IsNullOrWhiteSpace(error))
+        {
+            _logHub.LogWarning("system", Loc.Format("Settings_AutoStartSyncFailed", error), Loc.Get("Common_System"));
+        }
+    }
+
+    private async Task InitializeReportsAndAutoRunAsync()
+    {
+        try
+        {
+            await ReportsVm.RefreshAsync();
+        }
+        catch
+        {
+            // Continue starting auto-run monitor even if history load fails.
+        }
+
+        if (_disposed) return;
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_disposed) return;
+            StartAutoRunMonitor();
+            _ = EvaluateAutoRunAsync();
+        });
     }
 
     private async Task RunStartupDiscoveryAsync(IReadOnlyList<ScriptManifest> catalog)
@@ -292,6 +334,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusBarText = Loc.Format("Main_AppUpdateFound", Loc.AppName, update.TagName);
             _logHub.LogInfo("system", StatusBarText, Loc.Get("Common_System"));
         };
+        SettingsVm.AutoStartChanged += async enabled =>
+        {
+            if (ChildSessionEnvironmentService.IsCurrentProcessInChildSession())
+                return (true, null);
+
+            var result = await Task.Run(() => _windowsStartupService.Sync(enabled));
+            if (!result.Success && !string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                _logHub.LogWarning("system", Loc.Format("Settings_AutoStartSyncFailed", result.ErrorMessage), Loc.Get("Common_System"));
+            }
+            return result;
+        };
         SettingsVm.DailyResetHourChanged += _ =>
         {
             _lastLogicalDate = DailyResetSchedule.GetLogicalDate(DateTimeOffset.Now, AppState.DailyResetHour);
@@ -307,6 +361,34 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         QueueVm.RunQueueHandler = RunQueueAsync;
         QueueVm.StopQueueHandler = StopQueueAsync;
+        QueueVm.AutoRunModeChanged += async mode =>
+        {
+            AppState.QueueAutoRunMode = mode;
+            var elapsed = DateTimeOffset.Now - _appStartedAt;
+            _allowOnStartAutoRun = mode switch
+            {
+                QueueAutoRunMode.ImmediateOnStart => false,
+                QueueAutoRunMode.After15MinutesOnStart => elapsed < QueueAutoRunScheduler.After15MinutesDelay,
+                QueueAutoRunMode.After1HourOnStart => elapsed < QueueAutoRunScheduler.After1HourDelay,
+                _ => true
+            };
+            await StateStore.SaveAsync(AppState);
+        };
+        QueueVm.ShutdownAfterQueueChanged += async enabled =>
+        {
+            AppState.ShutdownAfterQueue = enabled;
+            await StateStore.SaveAsync(AppState);
+            if (!enabled && _shutdownPending)
+            {
+                _shutdownPending = false;
+                if (SystemPowerService.CancelShutdown())
+                {
+                    QueueVm.QueueStatusText = Loc.Get("Queue_ShutdownCancelled");
+                    StatusBarText = QueueVm.QueueStatusText;
+                    _logHub.LogInfo("system", QueueVm.QueueStatusText, Loc.Get("Common_System"));
+                }
+            }
+        };
 
         ChildSessionVm.CheckEnvironmentHandler = RefreshChildEnvironmentAsync;
         ChildSessionVm.RepairEnvironmentHandler = RepairChildEnvironmentAsync;
@@ -813,6 +895,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
         finally
         {
+            var wasCancelled = ct.IsCancellationRequested;
             if (usedChildSession && !_pipeHost.HasRunningScripts)
             {
                 await DisconnectChildSessionAsync();
@@ -828,8 +911,28 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     isQueueRun: true,
                     queueStartedAt,
                     DateTimeOffset.Now,
-                    ct.IsCancellationRequested,
+                    wasCancelled,
                     runItems);
+            }
+
+            if (!wasCancelled && runItems.Count > 0 && QueueVm.ShutdownAfterQueue)
+            {
+                const int delaySeconds = 30;
+                var (ok, err) = SystemPowerService.ScheduleShutdown(delaySeconds, Loc.Get("Queue_ShutdownComment"));
+                if (ok)
+                {
+                    _shutdownPending = true;
+                    QueueVm.QueueStatusText = Loc.Format("Queue_ShutdownScheduled", delaySeconds);
+                    StatusBarText = QueueVm.QueueStatusText;
+                    _logHub.LogInfo("system", QueueVm.QueueStatusText, Loc.Get("Common_System"));
+                }
+                else
+                {
+                    var msg = Loc.Format("Queue_ShutdownFailed", err ?? string.Empty);
+                    QueueVm.QueueStatusText = msg;
+                    StatusBarText = msg;
+                    _logHub.LogError("system", msg, Loc.Get("Common_System"));
+                }
             }
         }
     }
@@ -1108,10 +1211,66 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             if (currentDay != _lastLogicalDate)
             {
                 _lastLogicalDate = currentDay;
+                _allowOnStartAutoRun = true;
                 ReportsVm.Regroup();
             }
         };
         _dayRolloverTimer.Start();
+    }
+
+    private void StartAutoRunMonitor()
+    {
+        _autoRunTimer?.Stop();
+        _autoRunTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _autoRunTimer.Tick += (_, _) => _ = EvaluateAutoRunAsync();
+        _autoRunTimer.Start();
+    }
+
+    private async Task EvaluateAutoRunAsync()
+    {
+        if (_disposed || _isAutoRunCheckActive) return;
+        _isAutoRunCheckActive = true;
+        try
+        {
+            var mode = QueueVm.AutoRunMode;
+            if (mode == QueueAutoRunMode.Never) return;
+
+            var now = DateTimeOffset.Now;
+            var idle = mode == QueueAutoRunMode.After15MinutesIdle
+                ? SystemIdleService.GetIdleTime()
+                : TimeSpan.Zero;
+
+            var isAnyScriptBusy = ScriptsVm.Scripts.Any(s => s.IsBusy || s.IsRunning);
+            var shouldRun = QueueAutoRunScheduler.ShouldTrigger(
+                mode,
+                _appStartedAt,
+                now,
+                idle,
+                AppState.DailyResetHour,
+                AppState.LastAutoQueueRunLogicalDate,
+                hasPendingQueuedTasks: QueueVm.PendingCount > 0,
+                isQueueRunning: QueueVm.IsQueueRunning,
+                isAnyScriptBusy: isAnyScriptBusy,
+                allowOnStartModes: _allowOnStartAutoRun);
+
+            if (!shouldRun) return;
+
+            var today = DailyResetSchedule.GetLogicalDate(now, AppState.DailyResetHour);
+            AppState.LastAutoQueueRunLogicalDate = QueueAutoRunScheduler.FormatLogicalDate(today);
+            await StateStore.SaveAsync(AppState);
+
+            var modeLabel = QueueVm.SelectedAutoRunOption?.Label ?? mode.ToString();
+            _logHub.LogInfo("system", Loc.Format("Queue_AutoRunTriggeredLog", modeLabel), Loc.Get("Common_System"));
+            await RunQueueAsync();
+        }
+        catch (Exception ex)
+        {
+            _logHub.LogWarning("system", $"自动队列调度检查异常: {ex.Message}", Loc.Get("Common_System"));
+        }
+        finally
+        {
+            _isAutoRunCheckActive = false;
+        }
     }
 
     public async Task ShutdownAsync()
@@ -1128,6 +1287,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         Loc.LanguageChanged -= OnLanguageChanged;
         _dayRolloverTimer?.Stop();
         _dayRolloverTimer = null;
+        _autoRunTimer?.Stop();
+        _autoRunTimer = null;
         _queueCts?.Dispose();
         _mainRunner.Dispose();
         _childController.Dispose();

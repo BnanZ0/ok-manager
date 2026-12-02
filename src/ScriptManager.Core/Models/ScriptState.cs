@@ -14,6 +14,16 @@ public enum ScriptRunState
     Error
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum QueueAutoRunMode
+{
+    Never,
+    ImmediateOnStart,
+    After15MinutesOnStart,
+    After1HourOnStart,
+    After15MinutesIdle
+}
+
 public sealed class InstalledScriptState
 {
     public string ScriptId { get; set; } = string.Empty;
@@ -61,8 +71,20 @@ public sealed class AppState
     public int ChildSessionHeight { get; set; } = 1080;
     public bool ChildSessionMatchPrimary { get; set; }
 
+    /// <summary>Start OK-Manager automatically when the computer starts (never in a child session).</summary>
+    public bool AutoStartWithWindows { get; set; } = true;
+
     /// <summary>Check GitHub for a newer OK-Manager when the app starts.</summary>
     public bool AutoCheckAppUpdate { get; set; } = true;
+
+    /// <summary>When to automatically run all configured queue tasks (at most once per logical day).</summary>
+    public QueueAutoRunMode QueueAutoRunMode { get; set; } = QueueAutoRunMode.Never;
+
+    /// <summary>Logical date (yyyy-MM-dd, respecting DailyResetHour) when the queue was last auto-run.</summary>
+    public string? LastAutoQueueRunLogicalDate { get; set; }
+
+    /// <summary>Shut down this PC after all queued tasks finish.</summary>
+    public bool ShutdownAfterQueue { get; set; }
 
     /// <summary>Screenshot every run and write a report focused on stuck screens and errors.</summary>
     public bool RunReportEnabled { get; set; } = true;
@@ -103,7 +125,11 @@ public sealed class AppState
         ChildSessionWidth = source.ChildSessionWidth;
         ChildSessionHeight = source.ChildSessionHeight;
         ChildSessionMatchPrimary = source.ChildSessionMatchPrimary;
+        AutoStartWithWindows = source.AutoStartWithWindows;
         AutoCheckAppUpdate = source.AutoCheckAppUpdate;
+        QueueAutoRunMode = source.QueueAutoRunMode;
+        LastAutoQueueRunLogicalDate = source.LastAutoQueueRunLogicalDate;
+        ShutdownAfterQueue = source.ShutdownAfterQueue;
         RunReportEnabled = source.RunReportEnabled;
         RunReportIntervalSeconds = source.RunReportIntervalSeconds;
         RunReportStuckMinutes = source.RunReportStuckMinutes;

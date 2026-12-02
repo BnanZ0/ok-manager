@@ -7,24 +7,42 @@
 
     <!-- 执行队列栏（嵌入在项目管理页底部）；队列内容由各项目卡片的下拉框决定 -->
     <Border Classes="card" Padding="14,10">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <StackPanel Spacing="2" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                    <TextBlock Text="{Binding [Queue_Title], Source={x:Static loc:Loc.Instance}}" Classes="section-title" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding QueuedCountText}" Classes="muted" VerticalAlignment="Center" />
+        <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="{Binding [Queue_Title], Source={x:Static loc:Loc.Instance}}" Classes="section-title" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding QueuedCountText}" Classes="muted" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding QueueStatusText}" Classes="muted" TextWrapping="Wrap" />
                 </StackPanel>
-                <TextBlock Text="{Binding QueueStatusText}" Classes="muted" TextWrapping="Wrap" />
-            </StackPanel>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button Content="{Binding [Queue_StartBtn], Source={x:Static loc:Loc.Instance}}"
-                        Classes="accent"
-                        Command="{Binding StartQueueCommand}"
-                        IsEnabled="{Binding CanStartQueue}" />
-                <Button Content="{Binding [Common_Stop], Source={x:Static loc:Loc.Instance}}"
-                        Command="{Binding StopQueueCommand}"
-                        IsEnabled="{Binding IsQueueRunning}" />
-            </StackPanel>
-        </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Content="{Binding [Queue_StartBtn], Source={x:Static loc:Loc.Instance}}"
+                            Classes="accent"
+                            Command="{Binding StartQueueCommand}"
+                            IsEnabled="{Binding CanStartQueue}" />
+                    <Button Content="{Binding [Common_Stop], Source={x:Static loc:Loc.Instance}}"
+                            Command="{Binding StopQueueCommand}"
+                            IsEnabled="{Binding IsQueueRunning}" />
+                </StackPanel>
+            </Grid>
+
+            <WrapPanel Orientation="Horizontal" ItemSpacing="16" LineSpacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding [Queue_AutoRunLabel], Source={x:Static loc:Loc.Instance}}"
+                               Classes="muted"
+                               VerticalAlignment="Center" />
+                    <ComboBox MinWidth="220"
+                              ItemsSource="{Binding AutoRunOptions}"
+                              SelectedItem="{Binding SelectedAutoRunOption}"
+                              ToolTip.Tip="{Binding [Queue_AutoRunTooltip], Source={x:Static loc:Loc.Instance}}" />
+                </StackPanel>
+
+                <CheckBox Content="{Binding [Queue_ShutdownAfterDone], Source={x:Static loc:Loc.Instance}}"
+                          IsChecked="{Binding ShutdownAfterQueue}"
+                          VerticalAlignment="Center" />
+            </WrapPanel>
+        </StackPanel>
     </Border>
 </UserControl>
