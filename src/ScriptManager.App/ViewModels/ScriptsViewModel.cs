@@ -496,7 +496,7 @@ public partial class ScriptsViewModel : ViewModelBase
     [RelayCommand]
     private void OpenMirrorChyanSite()
     {
-        Process.Start(new ProcessStartInfo("https://mirrorchyan.com") { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo("https://mirrorchyan.com/?source=ok-manager_scripts") { UseShellExecute = true });
     }
 
     private InstalledScriptState GetOrCreateState(string id)

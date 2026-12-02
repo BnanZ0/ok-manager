@@ -213,7 +213,7 @@ public partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private void OpenMirrorChyanSite()
     {
-        Process.Start(new ProcessStartInfo("https://mirrorchyan.com") { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo("https://mirrorchyan.com/?source=ok-manager_settings") { UseShellExecute = true });
     }
 
     // ---------------------------------------------------------------- App updates
