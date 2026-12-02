@@ -60,7 +60,9 @@ public sealed class AutoStartAndQueueAutoRunTests
     [Fact]
     public void QueueAutoRunScheduler_ImmediateOnStart_TriggersOncePerDay()
     {
-        var started = new DateTimeOffset(2026, 12, 2, 8, 0, 0, TimeSpan.FromHours(8));
+        // Logical dates use local time, so build the timestamp with the local offset (CI runs in UTC).
+        var offset = TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 2, 8, 0, 0));
+        var started = new DateTimeOffset(2026, 12, 2, 8, 0, 0, offset);
 
         Assert.True(QueueAutoRunScheduler.ShouldTrigger(
             QueueAutoRunMode.ImmediateOnStart,
