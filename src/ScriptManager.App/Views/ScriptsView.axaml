@@ -77,6 +77,8 @@
                             <Border Classes="card project"
                                     Classes.queued="{Binding IsQueueWaiting}"
                                     Classes.executing="{Binding IsRunning}"
+                                    Classes.completed="{Binding IsQueueCompleted}"
+                                    Classes.error="{Binding IsCardError}"
                                     Classes.dragging="{Binding IsDragging}">
                                 <StackPanel Spacing="12">
                                     <!-- 标题、标签与会话模式 -->

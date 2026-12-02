@@ -419,6 +419,8 @@ public partial class ScriptItemViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(IsRunning))]
     [NotifyPropertyChangedFor(nameof(IsQueueWaiting))]
+    [NotifyPropertyChangedFor(nameof(IsQueueCompleted))]
+    [NotifyPropertyChangedFor(nameof(IsCardError))]
     [NotifyPropertyChangedFor(nameof(CanStart))]
     [NotifyPropertyChangedFor(nameof(CanStop))]
     [NotifyPropertyChangedFor(nameof(CanRemove))]
@@ -532,6 +534,8 @@ public partial class ScriptItemViewModel : ViewModelBase
             OnPropertyChanged(nameof(IsNotInQueue));
             OnPropertyChanged(nameof(ShowResolution));
             OnPropertyChanged(nameof(IsQueueWaiting));
+            OnPropertyChanged(nameof(IsQueueCompleted));
+            OnPropertyChanged(nameof(IsCardError));
             OnPropertyChanged(nameof(QueueBadgeText));
         }
     }
@@ -563,10 +567,18 @@ public partial class ScriptItemViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(QueueBadgeText))]
     [NotifyPropertyChangedFor(nameof(IsQueueWaiting))]
+    [NotifyPropertyChangedFor(nameof(IsQueueCompleted))]
+    [NotifyPropertyChangedFor(nameof(IsCardError))]
     private QueueItemStatus? _queueStatus;
 
-    /// <summary>In the queue and not running: drawn with the "queued" card style.</summary>
-    public bool IsQueueWaiting => IsInQueue && !IsRunning;
+    /// <summary>Failed in the queue or ended in an error state (and not currently running): red indicator.</summary>
+    public bool IsCardError => !IsRunning && (QueueStatus == QueueItemStatus.Failed || RunState == ScriptRunState.Error);
+
+    /// <summary>Completed successfully in the queue (and not currently running/errored): green indicator.</summary>
+    public bool IsQueueCompleted => !IsRunning && !IsCardError && QueueStatus == QueueItemStatus.Succeeded;
+
+    /// <summary>In the queue and waiting (not running, completed, or errored): blue indicator.</summary>
+    public bool IsQueueWaiting => IsInQueue && !IsRunning && !IsCardError && !IsQueueCompleted;
 
     public string QueueBadgeText => QueueStatus switch
     {

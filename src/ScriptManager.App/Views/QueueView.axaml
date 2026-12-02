@@ -16,7 +16,6 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <CheckBox Content="出错时停止" IsChecked="{Binding StopOnError}" VerticalAlignment="Center" />
                 <Button Content="开始队列"
                         Classes="accent"
                         Command="{Binding StartQueueCommand}"

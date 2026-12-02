@@ -85,12 +85,21 @@ public sealed class WindowCapturer : IWindowCapturer
             if (FrameFingerprint.IsBlank(fingerprint))
             {
                 // Some windows draw nothing through PrintWindow; copy what is on screen instead.
-                var origin = new POINT();
-                if (ClientToScreen(window.Handle, ref origin))
+                // In a headless/hidden Child Session or during desktop transitions, CopyFromScreen
+                // can throw Win32Exception ("The handle is invalid"); fall back to the PrintWindow bitmap.
+                try
                 {
-                    using (var g = Graphics.FromImage(bitmap))
-                        g.CopyFromScreen(origin.X, origin.Y, 0, 0, new Size(width, height));
-                    fingerprint = ComputeFingerprint(bitmap);
+                    var origin = new POINT();
+                    if (ClientToScreen(window.Handle, ref origin))
+                    {
+                        using (var g = Graphics.FromImage(bitmap))
+                            g.CopyFromScreen(origin.X, origin.Y, 0, 0, new Size(width, height));
+                        fingerprint = ComputeFingerprint(bitmap);
+                    }
+                }
+                catch
+                {
+                    // Keep the PrintWindow bitmap and fingerprint.
                 }
             }
 

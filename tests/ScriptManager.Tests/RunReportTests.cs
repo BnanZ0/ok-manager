@@ -71,8 +71,12 @@ public sealed class RunReportTests : IDisposable
     public void ErrorLines_AreDetectedAndMerged()
     {
         Assert.True(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.StdErr, "2026-11-30 | ERROR | 首次使用请先打开图形界面")));
+        Assert.True(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.StdOut, "[11:47:38 ERR] 传送失败")));
+        Assert.True(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.StdOut, "[2026-12-02 11:52:46.564][ERR][TaskQueueViewModel] 任务出错")));
+        Assert.True(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.StdOut, "System.Exception: 传送失败")));
         Assert.True(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.StdOut, "Traceback (most recent call last):")));
         Assert.True(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.StdOut, "  ValueError: bad value")));
+        Assert.False(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.StdOut, "WARNING hwnd_window:No default audio endpoint, skip mute. Exception: (-2147023728, 'Element not found.')")));
         Assert.False(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.StdOut, "no errors found, error count 0")));
         Assert.False(RunMonitor.IsErrorLine(Line(DateTimeOffset.Now, LogLevelKind.Info, "ERROR in an info line from the manager")));
 
@@ -106,6 +110,24 @@ public sealed class RunReportTests : IDisposable
 
         monitor.AddLog(Line(t0.AddMinutes(4), LogLevelKind.StdOut, "back"));
         Assert.False(Assert.Single(monitor.Issues).IsOpen);
+    }
+
+    [Fact]
+    public void SilentLog_IsNotFlagged_WhileScreenIsActivelyChanging()
+    {
+        using var monitor = NewMonitor();
+        var t0 = DateTimeOffset.Now;
+        monitor.AddLog(Line(t0, LogLevelKind.StdErr, "one-time onnxruntime warning"));
+        monitor.AddFrame(Frame(1, t0, RunFrameKinds.App, -1));
+        monitor.AddFrame(Frame(2, t0.AddMinutes(2), RunFrameKinds.App, 0.25));
+
+        // 3 minutes since the last stderr line (> 2 min StuckAfter), but screen changed 1 minute ago.
+        monitor.CheckSilence(t0.AddMinutes(3));
+        Assert.Empty(monitor.Issues);
+
+        // Once both log and screen have been inactive for > 2 minutes, SilentLog is flagged.
+        monitor.CheckSilence(t0.AddMinutes(5));
+        Assert.Equal(RunIssueKind.SilentLog, Assert.Single(monitor.Issues).Kind);
     }
 
     [Fact]

@@ -464,9 +464,23 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (QueueVm.IsQueueRunning) return;
 
-        // Snapshot: projects whose queue dropdown is set to run, in card order.
-        var queued = ScriptsVm.QueuedScripts;
-        if (queued.Count == 0) return;
+        // Snapshot: projects whose queue dropdown is set to run, in card order,
+        // grouping child-session projects together once a child session is active so it is started at most once.
+        var rawQueued = ScriptsVm.QueuedScripts;
+        if (rawQueued.Count == 0) return;
+
+        var childSessionAlreadyActive = _childController.IsAgentConnected
+            || _childController.ConnectionState == ChildSessionConnectionState.Connected;
+        var queued = QueueExecutionOrder.Order(
+            rawQueued,
+            s => s.CanStart && HasChildSessionTarget(s),
+            childSessionAlreadyActive);
+
+        if (!queued.SequenceEqual(rawQueued))
+        {
+            var orderText = string.Join(" → ", queued.Select(s => s.Name));
+            _logHub.LogInfo("system", $"已优先合并子会话项目以复用同一子会话，执行顺序：{orderText}", "队列");
+        }
 
         QueueVm.IsQueueRunning = true;
         _queueCts = new CancellationTokenSource();
@@ -475,7 +489,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var usedChildSession = false;
 
         foreach (var script in ScriptsVm.Scripts) script.QueueStatus = null;
-        foreach (var script in queued) script.QueueStatus = QueueItemStatus.Pending;
+        foreach (var script in queued)
+        {
+            script.QueueStatus = QueueItemStatus.Pending;
+            if (script.RunState == ScriptRunState.Error)
+                script.RunState = ScriptRunState.Idle;
+        }
 
         try
         {
@@ -495,7 +514,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     script.QueueStatus = QueueItemStatus.Failed;
                     script.StatusMessage = script.IsInstalled ? "队列跳过：项目正忙或已在运行。" : "队列跳过：项目尚未安装。";
                     failed = true;
-                    if (QueueVm.StopOnError) break;
                     continue;
                 }
 
@@ -506,11 +524,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     script.RunState = ScriptRunState.Error;
                     script.StatusMessage = "队列跳过：未选择运行目标（请先选择桌面会话或模拟器实例）。";
                     failed = true;
-                    if (QueueVm.StopOnError)
-                    {
-                        QueueVm.QueueStatusText = $"「{script.Name}」未选择运行目标，队列已终止。";
-                        break;
-                    }
                     continue;
                 }
 
@@ -529,7 +542,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 var scriptFailed = false;
                 var scriptCancelled = false;
                 string? lastError = null;
-                var abortQueue = false;
 
                 for (var tIndex = 0; tIndex < targets.Count; tIndex++)
                 {
@@ -595,11 +607,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     {
                         scriptFailed = true;
                         lastError = result.ErrorMessage ?? $"执行失败（{target.ShortDisplayName}，退出码 {result.ExitCode}）。";
-                        if (QueueVm.StopOnError)
-                        {
-                            abortQueue = true;
-                            break;
-                        }
                     }
                 }
 
@@ -625,11 +632,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     script.QueueStatus = QueueItemStatus.Failed;
                     script.RunState = ScriptRunState.Error;
                     script.StatusMessage = lastError ?? "执行失败。";
-                    if (abortQueue)
-                    {
-                        QueueVm.QueueStatusText = $"「{script.Name}」出错，队列已终止。";
-                        break;
-                    }
                 }
 
                 if (usedChildSession &&
@@ -641,7 +643,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 }
             }
 
-            // Projects not reached after a stop or an error.
+            // Projects not reached after a stop.
             foreach (var script in queued.Where(s => s.QueueStatus == QueueItemStatus.Pending))
             {
                 script.QueueStatus = QueueItemStatus.Cancelled;
@@ -651,7 +653,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 QueueVm.QueueStatusText = "队列已停止。";
             else if (!failed)
                 QueueVm.QueueStatusText = "队列已全部执行完成。";
-            else if (!QueueVm.StopOnError)
+            else
                 QueueVm.QueueStatusText = "队列执行完成，部分项目失败。";
             StatusBarText = QueueVm.QueueStatusText;
         }
@@ -766,12 +768,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         return null;
     }
 
+    private static bool HasChildSessionTarget(ScriptItemViewModel script)
+        => script.ResolveExecutionTargets().Any(t =>
+            t.Kind == ExecutionTargetKind.Desktop && t.SessionMode == ExecutionSessionMode.ChildSession);
+
     private static bool HasRemainingChildSessionTarget(IReadOnlyList<ScriptItemViewModel> queued, int startIndex)
     {
         for (var i = startIndex; i < queued.Count; i++)
         {
-            if (queued[i].ResolveExecutionTargets().Any(t =>
-                    t.Kind == ExecutionTargetKind.Desktop && t.SessionMode == ExecutionSessionMode.ChildSession))
+            if (queued[i].CanStart && HasChildSessionTarget(queued[i]))
             {
                 return true;
             }

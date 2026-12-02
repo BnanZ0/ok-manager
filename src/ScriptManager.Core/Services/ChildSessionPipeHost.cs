@@ -277,9 +277,13 @@ public sealed class ChildSessionPipeHost : IDisposable
         switch (msg.Type)
         {
             case AgentMessageType.Pong:
+                var isFirstPong = AgentPid is null;
                 AgentPid = msg.AgentPid;
                 AgentSessionId = msg.SessionId;
-                _logs.LogInfo("child-session", $"代理就绪（PID={msg.AgentPid}, 会话={msg.SessionId}, 管理员={(msg.IsElevated ? "是" : "否")}）。", "子会话代理");
+                if (isFirstPong)
+                {
+                    _logs.LogInfo("child-session", $"代理就绪（PID={msg.AgentPid}, 会话={msg.SessionId}, 管理员={(msg.IsElevated ? "是" : "否")}）。", "子会话代理");
+                }
                 break;
 
             case AgentMessageType.Log:

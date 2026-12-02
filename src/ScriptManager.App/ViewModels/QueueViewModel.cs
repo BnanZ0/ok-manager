@@ -19,9 +19,6 @@ public partial class QueueViewModel : ViewModelBase
     private int _queuedCount;
 
     [ObservableProperty]
-    private bool _stopOnError = true;
-
-    [ObservableProperty]
     private string _queueStatusText = "队列空闲";
 
     public bool CanStartQueue => !IsQueueRunning && QueuedCount > 0;

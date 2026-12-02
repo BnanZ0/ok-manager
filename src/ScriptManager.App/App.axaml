@@ -19,7 +19,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
         </Style>
 
-        <!-- 项目卡片：不在队列（默认）/ 已加入队列 / 执行中 -->
+        <!-- 项目卡片：不在队列（默认）/ 已加入队列 / 执行中 / 已完成 / 出错 -->
         <Style Selector="Border.card.project">
             <Setter Property="Transitions">
                 <Transitions>
@@ -30,6 +30,12 @@
         </Style>
         <Style Selector="Border.card.project.queued">
             <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+        </Style>
+        <Style Selector="Border.card.project.completed">
+            <Setter Property="BorderBrush" Value="#16A34A" />
+        </Style>
+        <Style Selector="Border.card.project.error">
+            <Setter Property="BorderBrush" Value="#DC2626" />
         </Style>
         <Style Selector="Border.card.project.executing">
             <Setter Property="BorderBrush" Value="Transparent" />
@@ -80,6 +86,18 @@
         <Style Selector="Border.card.project.queued Border.queue-badge">
             <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
             <Setter Property="TextElement.Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+        </Style>
+        <Style Selector="Border.card.project.executing Border.queue-badge">
+            <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+        </Style>
+        <Style Selector="Border.card.project.completed Border.queue-badge">
+            <Setter Property="Background" Value="#16A34A" />
+            <Setter Property="TextElement.Foreground" Value="#FFFFFF" />
+        </Style>
+        <Style Selector="Border.card.project.error Border.queue-badge">
+            <Setter Property="Background" Value="#DC2626" />
+            <Setter Property="TextElement.Foreground" Value="#FFFFFF" />
         </Style>
 
         <Style Selector="TextBlock.page-title">

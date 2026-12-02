@@ -54,6 +54,7 @@ public sealed partial class RunMonitor : IDisposable
     private readonly List<RunIssue> _issues = new();
     private readonly Timer _timer;
     private DateTimeOffset? _lastOutputAt;
+    private DateTimeOffset? _lastScreenActivityAt;
     private bool _finished;
 
     public RunMonitor(
@@ -156,7 +157,7 @@ public sealed partial class RunMonitor : IDisposable
         _ => false
     };
 
-    [GeneratedRegex(@"\b(ERROR|CRITICAL|FATAL)\b|Traceback \(most recent call last\)|\b\w+(Error|Exception):")]
+    [GeneratedRegex(@"\b(ERROR|CRITICAL|FATAL)\b|\[(?:[^\]\r\n]*\s)?(ERR|FTL)\]|Traceback \(most recent call last\)|\b(?:\w+\.|\w+)(Error|Exception):")]
     private static partial Regex ErrorPattern();
 
     public void AddFrame(RunFrame frame)
@@ -173,7 +174,9 @@ public sealed partial class RunMonitor : IDisposable
 
             if (frame.Change >= StillThreshold || frame.Change < 0)
             {
+                _lastScreenActivityAt = frame.Time;
                 CloseOpen(RunIssueKind.StillScreen, frame.Time);
+                CloseOpen(RunIssueKind.SilentLog, frame.Time);
                 return;
             }
 
@@ -220,13 +223,16 @@ public sealed partial class RunMonitor : IDisposable
         return since;
     }
 
-    /// <summary>Flags a program that printed output earlier but has been silent for StuckAfter.</summary>
+    /// <summary>Flags a program that printed output earlier but has been silent for StuckAfter without screen activity.</summary>
     public void CheckSilence(DateTimeOffset now)
     {
         string? warning = null;
         lock (_gate)
         {
             if (_finished || _lastOutputAt is not { } last) return;
+            // GUI apps (e.g. MAA) may only emit one-time native warnings on stderr while actively running;
+            // if the window is still changing, the app is not stuck.
+            if (_lastScreenActivityAt is { } screenAt && now - screenAt < _options.StuckAfter) return;
             var silent = now - last;
             var open = _issues.LastOrDefault(i => i.Kind == RunIssueKind.SilentLog && i.IsOpen);
             if (silent < _options.StuckAfter) return;
