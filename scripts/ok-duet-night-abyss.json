@@ -1,0 +1,26 @@
+{
+  "id": "ok-duet-night-abyss",
+  "name": "OK-DNA（二重螺旋自动化）",
+  "description": "二重螺旋后台副本挂机自动化工具，支持在隔离的 Windows 子会话中后台运行。",
+  "category": "游戏自动化",
+  "icon": "icons/ok-duet-night-abyss.png",
+  "homepageUrl": "https://github.com/BnanZ0/ok-duet-night-abyss",
+  "sources": [
+    {
+      "type": "GitHubRelease",
+      "repo": "BnanZ0/ok-duet-night-abyss",
+      "assetPattern": "ok-dna-win32-China-setup*.exe|ok-dna-win32-Global-setup*.exe",
+      "includePrereleases": false,
+      "installerType": "Nsis"
+    }
+  ],
+  "installDirectory": "installed/ok-duet-night-abyss",
+  "executable": "ok-dna.exe",
+  "arguments": "",
+  "workingDirectory": "",
+  "outputEncoding": "utf-8",
+  "isOkScript": true,
+  "requiresAdmin": true,
+  "supportsChildSession": true,
+  "defaultSessionMode": "ChildSession"
+}

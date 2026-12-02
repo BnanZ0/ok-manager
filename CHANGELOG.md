@@ -3,6 +3,14 @@
 Each release has a `## vX.Y.Z (YYYY-MM-DD)` section. The release workflow copies the section of the
 tagged version into the GitHub release notes, and OK-Manager shows it as the update notes.
 
+## v0.1.7 (2026-12-02)
+- Added support for all game automation projects from ok-script.com (OK-NTE, OK-EndField, OK-GF2, OK-AP, OK-BD2, OK-KES, OK-Star-Resonance, OK-Onmyoji, OK-DNA) with project icons, MirrorChyan/GitHub sources, and ok-script task integration.
+- Added Emulator tab and MAA / MaaFramework run adapters for sequential multi-target execution across desktop sessions and Android emulator instances.
+- Added async startup loading, desktop/Start Menu shortcut discovery, and game-aware project prioritization in the Add Project picker.
+- Added day-grouped Reports tab with 7-day run history and automatic daily status refresh on project cards.
+- Improved queue execution: prioritizes child-session reuse, skips projects already completed today when starting the queue, and refines status indicators.
+- Improved UI polish: elevated modal dialog border/shadow contrast and added right padding so scrollbars no longer overlap project card borders.
+
 ## v0.1.6 (2026-12-01)
 - OK-Manager self-update now checks and downloads from MirrorChyan first when a CDK is configured, falling back to GitHub Releases on error or when a full package is needed.
 

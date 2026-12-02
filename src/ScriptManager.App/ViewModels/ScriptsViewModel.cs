@@ -208,7 +208,12 @@ public partial class ScriptsViewModel : ViewModelBase
     /// <summary>Projects whose queue dropdown is set to run, in card order.</summary>
     public IReadOnlyList<ScriptItemViewModel> QueuedScripts => Scripts.Where(s => s.IsInQueue).ToList();
 
-    private void UpdateQueueCount() => Queue.QueuedCount = Scripts.Count(s => s.IsInQueue);
+    private void UpdateQueueCount()
+    {
+        var queued = Scripts.Where(s => s.IsInQueue).ToList();
+        Queue.QueuedCount = queued.Count;
+        Queue.PendingCount = queued.Count(s => !s.IsQueueCompleted);
+    }
 
     private ScriptItemViewModel CreateItem(ScriptManifest catalogManifest)
     {
@@ -233,6 +238,9 @@ public partial class ScriptsViewModel : ViewModelBase
                 case nameof(ScriptItemViewModel.SelectedQueueTaskOption):
                     UpdateQueueCount();
                     if (!item.IsRefreshingQueueOptions) await SaveScriptStateAsync(item);
+                    break;
+                case nameof(ScriptItemViewModel.IsQueueCompleted):
+                    UpdateQueueCount();
                     break;
                 case nameof(ScriptItemViewModel.SelectedResolutionOption):
                     await SaveScriptStateAsync(item);

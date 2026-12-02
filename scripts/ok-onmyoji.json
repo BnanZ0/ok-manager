@@ -1,0 +1,27 @@
+{
+  "id": "ok-onmyoji",
+  "name": "OK-Onmyoji（阴阳师自动化）",
+  "description": "阴阳师自动化战斗工具，支持在隔离的 Windows 子会话中后台运行。",
+  "category": "游戏自动化",
+  "icon": "icons/ok-onmyoji.png",
+  "homepageUrl": "https://github.com/YunLiuZ/ok-Onmyoji",
+  "sources": [
+    {
+      "type": "GitHubRelease",
+      "repo": "YunLiuZ/ok-Onmyoji",
+      "assetPattern": "ok-Onmyoji-win32-China-setup*.exe|ok-Onmyoji-win32-Global-setup*.exe",
+      "includePrereleases": false,
+      "installerType": "Nsis"
+    }
+  ],
+  "installDirectory": "installed/ok-onmyoji",
+  "executable": "ok-Onmyoji.exe",
+  "arguments": "",
+  "workingDirectory": "",
+  "outputEncoding": "utf-8",
+  "isOkScript": true,
+  "gameWindow": { "process": "onmyoji.exe" },
+  "requiresAdmin": true,
+  "supportsChildSession": true,
+  "defaultSessionMode": "ChildSession"
+}

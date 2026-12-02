@@ -68,7 +68,7 @@
             </StackPanel>
 
             <!-- 项目列表卡片 -->
-            <ScrollViewer IsVisible="{Binding HasProjects}">
+            <ScrollViewer IsVisible="{Binding HasProjects}" Padding="0,0,14,0">
                 <!-- 拖动卡片可调整顺序（队列也按此顺序执行），见 ScriptsView.axaml.cs -->
                 <ItemsControl x:Name="ProjectList" ItemsSource="{Binding Scripts}">
                     <ItemsControl.ItemTemplate>
@@ -262,13 +262,12 @@
         </DockPanel>
 
         <!-- 添加项目 / 设置 CDK 弹层 -->
-        <Border IsVisible="{Binding IsAddProjectOpen}" Background="#66000000">
-            <Border Classes="card"
+        <Border IsVisible="{Binding IsAddProjectOpen}" Background="#88000000">
+            <Border Classes="card modal-dialog"
                     Width="560"
                     MaxHeight="520"
                     HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+                    VerticalAlignment="Center">
                 <Panel>
                     <!-- 第一步：选择项目 -->
                     <DockPanel IsVisible="{Binding IsProjectPickerVisible}">
@@ -287,7 +286,7 @@
                                    Classes="muted"
                                    Margin="0,12" />
 
-                        <ScrollViewer>
+                        <ScrollViewer Padding="0,0,14,0">
                             <ItemsControl ItemsSource="{Binding AvailableProjects}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:CatalogProjectViewModel">
@@ -344,7 +343,7 @@
                             <TextBlock Text="{Binding SourceError}" FontSize="12" TextWrapping="Wrap" />
                         </Border>
 
-                        <ScrollViewer>
+                        <ScrollViewer Padding="0,0,14,0">
                             <ItemsControl ItemsSource="{Binding SourceOptions}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:SourceOptionViewModel">

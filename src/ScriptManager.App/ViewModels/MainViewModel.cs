@@ -510,10 +510,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (QueueVm.IsQueueRunning) return;
 
-        // Snapshot: projects whose queue dropdown is set to run, in card order,
+        // Snapshot: projects whose queue dropdown is set to run and have not completed yet, in card order,
         // grouping child-session projects together once a child session is active so it is started at most once.
-        var rawQueued = ScriptsVm.QueuedScripts;
-        if (rawQueued.Count == 0) return;
+        var allQueued = ScriptsVm.QueuedScripts;
+        if (allQueued.Count == 0) return;
+
+        var rawQueued = allQueued.Where(s => !s.IsQueueCompleted).ToList();
+        if (rawQueued.Count == 0)
+        {
+            QueueVm.QueueStatusText = "队列中的所有项目均已完成，无需重复执行。";
+            StatusBarText = QueueVm.QueueStatusText;
+            return;
+        }
 
         var childSessionAlreadyActive = _childController.IsAgentConnected
             || _childController.ConnectionState == ChildSessionConnectionState.Connected;
@@ -536,7 +544,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var queueStartedAt = DateTimeOffset.Now;
         var runItems = new List<RunHistoryItem>();
 
-        foreach (var script in ScriptsVm.Scripts) script.QueueStatus = null;
+        foreach (var script in ScriptsVm.Scripts)
+        {
+            if (!script.IsQueueCompleted)
+                script.QueueStatus = null;
+        }
         foreach (var script in queued)
         {
             script.QueueStatus = QueueItemStatus.Pending;

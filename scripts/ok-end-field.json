@@ -1,0 +1,34 @@
+{
+  "id": "ok-end-field",
+  "name": "OK-EndField（明日方舟：终末地自动化）",
+  "description": "明日方舟：终末地后台自动化工具，支持在隔离的 Windows 子会话中后台运行。",
+  "category": "游戏自动化",
+  "icon": "icons/ok-end-field.png",
+  "homepageUrl": "https://github.com/AliceJump/ok-end-field",
+  "sources": [
+    {
+      "type": "MirrorChyan",
+      "resourceId": "ok-end-field",
+      "channel": "stable",
+      "packageExtension": ".exe",
+      "installerType": "Nsis"
+    },
+    {
+      "type": "GitHubRelease",
+      "repo": "AliceJump/ok-end-field",
+      "assetPattern": "ok-ef-win32-China-setup-*.exe|ok-ef-win32-Global-setup-*.exe",
+      "includePrereleases": false,
+      "installerType": "Nsis"
+    }
+  ],
+  "installDirectory": "installed/ok-end-field",
+  "executable": "ok-ef.exe",
+  "arguments": "",
+  "workingDirectory": "",
+  "outputEncoding": "utf-8",
+  "isOkScript": true,
+  "gameWindow": { "process": "Endfield.exe" },
+  "requiresAdmin": true,
+  "supportsChildSession": true,
+  "defaultSessionMode": "ChildSession"
+}

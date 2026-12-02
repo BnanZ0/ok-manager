@@ -1,0 +1,27 @@
+{
+  "id": "ok-bd2",
+  "name": "OK-BD2（棕色尘埃2自动化）",
+  "description": "棕色尘埃2 PC 版狩猎、跑商、跑图与日常奖励自动化工具，支持在隔离的 Windows 子会话中后台运行。",
+  "category": "游戏自动化",
+  "icon": "icons/ok-bd2.png",
+  "homepageUrl": "https://github.com/GodRaymond233/ok-bd2",
+  "sources": [
+    {
+      "type": "GitHubRelease",
+      "repo": "GodRaymond233/ok-bd2",
+      "assetPattern": "ok-bd2-win32-China-setup-*.exe|ok-bd2-win32-Global-setup-*.exe",
+      "includePrereleases": false,
+      "installerType": "Nsis"
+    }
+  ],
+  "installDirectory": "installed/ok-bd2",
+  "executable": "ok-bd2.exe",
+  "arguments": "",
+  "workingDirectory": "",
+  "outputEncoding": "utf-8",
+  "isOkScript": true,
+  "gameWindow": { "process": "BrownDust II.exe" },
+  "requiresAdmin": true,
+  "supportsChildSession": true,
+  "defaultSessionMode": "ChildSession"
+}

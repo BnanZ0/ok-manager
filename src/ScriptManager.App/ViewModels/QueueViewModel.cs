@@ -19,13 +19,22 @@ public partial class QueueViewModel : ViewModelBase
     private int _queuedCount;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStartQueue))]
+    [NotifyPropertyChangedFor(nameof(QueuedCountText))]
+    private int _pendingCount;
+
+    [ObservableProperty]
     private string _queueStatusText = "队列空闲";
 
-    public bool CanStartQueue => !IsQueueRunning && QueuedCount > 0;
+    public bool CanStartQueue => !IsQueueRunning && PendingCount > 0;
 
     public string QueuedCountText => QueuedCount == 0
         ? "在项目卡片上选择要执行的任务即可加入队列"
-        : $"已加入 {QueuedCount} 个项目，按列表顺序执行";
+        : PendingCount == 0
+            ? $"已加入 {QueuedCount} 个项目（已全部完成）"
+            : PendingCount < QueuedCount
+                ? $"已加入 {QueuedCount} 个项目（待执行 {PendingCount} 个，已跳过 {QueuedCount - PendingCount} 个已完成）"
+                : $"已加入 {QueuedCount} 个项目，按列表顺序执行";
 
     public Func<Task>? RunQueueHandler { get; set; }
     public Func<Task>? StopQueueHandler { get; set; }

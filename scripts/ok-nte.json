@@ -1,0 +1,36 @@
+{
+  "id": "ok-nte",
+  "name": "OK-NTE（异环自动化）",
+  "description": "异环后台副本挂机自动化工具，支持在隔离的 Windows 子会话中后台运行。",
+  "category": "游戏自动化",
+  "icon": "icons/ok-nte.png",
+  "homepageUrl": "https://github.com/BnanZ0/ok-nte",
+  "sources": [
+    {
+      "type": "MirrorChyan",
+      "resourceId": "ok-nte-zip",
+      "channel": "stable",
+      "packageExtension": ".zip",
+      "installerType": "Archive",
+      "stripTopLevelDirectory": true
+    },
+    {
+      "type": "GitHubRelease",
+      "repo": "BnanZ0/ok-nte",
+      "assetPattern": "ok-nte-win-x86_64-*-full.zip|ok-nte-win-x86_64-*-body.zip",
+      "includePrereleases": false,
+      "installerType": "Archive",
+      "stripTopLevelDirectory": true
+    }
+  ],
+  "installDirectory": "installed/ok-nte",
+  "executable": "ok-nte.exe",
+  "arguments": "",
+  "workingDirectory": "",
+  "outputEncoding": "utf-8",
+  "isOkScript": true,
+  "gameWindow": { "process": "HTGame.exe" },
+  "requiresAdmin": true,
+  "supportsChildSession": true,
+  "defaultSessionMode": "ChildSession"
+}

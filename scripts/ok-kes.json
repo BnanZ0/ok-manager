@@ -1,0 +1,27 @@
+{
+  "id": "ok-kes",
+  "name": "OK-KES（卡厄思梦境自动化）",
+  "description": "卡厄思梦境自动化工具，包含自动出击模式和自动卡厄思模式功能，支持在隔离的 Windows 子会话中后台运行。",
+  "category": "游戏自动化",
+  "icon": "icons/ok-kes.png",
+  "homepageUrl": "https://github.com/baoxin1100/ok-kes",
+  "sources": [
+    {
+      "type": "GitHubRelease",
+      "repo": "baoxin1100/ok-kes",
+      "assetPattern": "ok-kes-win32-China-setup*.exe|ok-kes-win32-Global-setup*.exe",
+      "includePrereleases": false,
+      "installerType": "Nsis"
+    }
+  ],
+  "installDirectory": "installed/ok-kes",
+  "executable": "ok-kes.exe",
+  "arguments": "",
+  "workingDirectory": "",
+  "outputEncoding": "utf-8",
+  "isOkScript": true,
+  "gameWindow": { "process": "ssr-xcent.exe" },
+  "requiresAdmin": true,
+  "supportsChildSession": true,
+  "defaultSessionMode": "ChildSession"
+}

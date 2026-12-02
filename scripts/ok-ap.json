@@ -1,0 +1,34 @@
+{
+  "id": "ok-ap",
+  "name": "OK-AP（蓝色星原：旅谣自动化）",
+  "description": "蓝色星原：旅谣后台自动化工具，支持在隔离的 Windows 子会话中后台运行。",
+  "category": "游戏自动化",
+  "icon": "icons/ok-ap.png",
+  "homepageUrl": "https://github.com/longer-sausage/ok-ap",
+  "sources": [
+    {
+      "type": "MirrorChyan",
+      "resourceId": "OK-AzurPromilia",
+      "channel": "stable",
+      "packageExtension": ".exe",
+      "installerType": "Nsis"
+    },
+    {
+      "type": "GitHubRelease",
+      "repo": "longer-sausage/ok-ap",
+      "assetPattern": "ok-ap-win32-China-setup-*.exe|ok-ap-win32-Global-setup-*.exe",
+      "includePrereleases": false,
+      "installerType": "Nsis"
+    }
+  ],
+  "installDirectory": "installed/ok-ap",
+  "executable": "ok-ap.exe",
+  "arguments": "",
+  "workingDirectory": "",
+  "outputEncoding": "utf-8",
+  "isOkScript": true,
+  "gameWindow": { "process": "AzurPromilia.exe" },
+  "requiresAdmin": true,
+  "supportsChildSession": true,
+  "defaultSessionMode": "ChildSession"
+}

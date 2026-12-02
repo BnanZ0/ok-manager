@@ -19,6 +19,15 @@
             <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
         </Style>
 
+        <!-- 弹窗容器：抬升表面、清晰边框与阴影，避免在暗色主题下与底层窗口融为一体 -->
+        <Style Selector="Border.card.modal-dialog">
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="Background" Value="{DynamicResource SolidBackgroundFillColorTertiaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SurfaceStrokeColorDefaultBrush}" />
+            <Setter Property="BoxShadow" Value="0 16 48 0 #A6000000" />
+        </Style>
+
         <!-- 项目卡片：不在队列（默认）/ 已加入队列 / 执行中 / 已完成 / 出错 -->
         <Style Selector="Border.card.project">
             <Setter Property="Transitions">
