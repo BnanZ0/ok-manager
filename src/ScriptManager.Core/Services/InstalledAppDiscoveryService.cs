@@ -17,7 +17,8 @@ public sealed record ShortcutSearchLocation(string DirectoryPath, bool Recursive
 public sealed record DetectedInstalledApp(
     string ScriptId,
     string InstallDirectory,
-    string ShortcutPath);
+    string ShortcutPath,
+    DownloadSourceType SourceType = DownloadSourceType.Local);
 
 public interface IShortcutResolver
 {
@@ -228,20 +229,389 @@ public sealed class InstalledAppDiscoveryService
             if (matchedIds.Contains(manifest.Id)) continue;
 
             var exeNames = GetManifestExecutableNames(manifest);
-            if (exeNames.Count == 0) continue;
+            if (exeNames.Count == 0 && !manifest.IsOkScript) continue;
 
             foreach (var shortcut in shortcuts)
             {
-                var installDir = TryMatchShortcut(manifest, exeNames, shortcut);
-                if (installDir is null) continue;
+                if (exeNames.Count > 0)
+                {
+                    var installDir = TryMatchShortcut(manifest, exeNames, shortcut);
+                    if (installDir is not null)
+                    {
+                        matchedIds.Add(manifest.Id);
+                        detected.Add(new DetectedInstalledApp(manifest.Id, installDir, shortcut.ShortcutPath, DownloadSourceType.Local));
+                        break;
+                    }
+                }
 
-                matchedIds.Add(manifest.Id);
-                detected.Add(new DetectedInstalledApp(manifest.Id, installDir, shortcut.ShortcutPath));
-                break;
+                if (manifest.IsOkScript)
+                {
+                    var gitCheckoutDir = TryMatchGitCheckoutShortcut(manifest, shortcut);
+                    if (gitCheckoutDir is not null)
+                    {
+                        matchedIds.Add(manifest.Id);
+                        detected.Add(new DetectedInstalledApp(manifest.Id, gitCheckoutDir, shortcut.ShortcutPath, DownloadSourceType.GitCheckout));
+                        break;
+                    }
+                }
             }
         }
 
         return detected;
+    }
+
+    private static string? TryMatchGitCheckoutShortcut(ScriptManifest manifest, ShortcutInfo shortcut)
+    {
+        foreach (var candidateDir in GetGitCandidateDirectories(shortcut))
+        {
+            if (ManifestService.ValidateGitCheckout(candidateDir) is not null)
+                continue;
+
+            if (DoesGitCheckoutMatchManifest(candidateDir, manifest))
+                return Path.GetFullPath(candidateDir);
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<string> GetGitCandidateDirectories(ShortcutInfo shortcut)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        bool TryAccept(string? dir, out string fullDir)
+        {
+            fullDir = string.Empty;
+            if (string.IsNullOrWhiteSpace(dir)) return false;
+            try
+            {
+                var candidate = Path.GetFullPath(dir.Trim());
+                if (Directory.Exists(candidate) && seen.Add(candidate))
+                {
+                    fullDir = candidate;
+                    return true;
+                }
+            }
+            catch
+            {
+                // Ignore malformed paths.
+            }
+            return false;
+        }
+
+        if (TryAccept(shortcut.WorkingDirectory, out var workDir))
+            yield return workDir;
+
+        if (!string.IsNullOrWhiteSpace(shortcut.TargetPath))
+        {
+            var targetDir = Path.GetDirectoryName(shortcut.TargetPath);
+            // Shortcuts to a venv interpreter look like <repo>\.venv\Scripts\pythonw.exe.
+            if (!string.IsNullOrWhiteSpace(targetDir) &&
+                string.Equals(Path.GetFileName(targetDir), "Scripts", StringComparison.OrdinalIgnoreCase))
+            {
+                var venvDir = Path.GetDirectoryName(targetDir);
+                var repoDir = string.IsNullOrWhiteSpace(venvDir) ? null : Path.GetDirectoryName(venvDir);
+                if (TryAccept(repoDir, out var resolvedRepo))
+                    yield return resolvedRepo;
+            }
+
+            if (TryAccept(targetDir, out var resolvedTargetDir))
+                yield return resolvedTargetDir;
+        }
+
+        foreach (var scriptDir in ExtractPythonScriptDirectories(shortcut.Arguments, shortcut.WorkingDirectory))
+        {
+            if (TryAccept(scriptDir, out var resolvedScriptDir))
+                yield return resolvedScriptDir;
+        }
+    }
+
+    private static IEnumerable<string> ExtractPythonScriptDirectories(string? arguments, string? workingDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(arguments)) yield break;
+
+        foreach (var token in TokenizeArguments(arguments))
+        {
+            if (!token.EndsWith(".py", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string? fullPath = null;
+            try
+            {
+                if (Path.IsPathRooted(token))
+                    fullPath = Path.GetFullPath(token);
+                else if (!string.IsNullOrWhiteSpace(workingDirectory))
+                    fullPath = Path.GetFullPath(Path.Combine(workingDirectory, token));
+            }
+            catch
+            {
+                continue;
+            }
+
+            var dir = string.IsNullOrWhiteSpace(fullPath) ? null : Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrWhiteSpace(dir))
+                yield return dir;
+        }
+    }
+
+    private static IEnumerable<string> TokenizeArguments(string arguments)
+    {
+        var i = 0;
+        var length = arguments.Length;
+        while (i < length)
+        {
+            while (i < length && char.IsWhiteSpace(arguments[i])) i++;
+            if (i >= length) yield break;
+
+            var quote = arguments[i] is '"' or '\'' ? arguments[i++] : '\0';
+            var start = i;
+            if (quote != '\0')
+            {
+                while (i < length && arguments[i] != quote) i++;
+                yield return arguments[start..i];
+                if (i < length) i++;
+            }
+            else
+            {
+                while (i < length && !char.IsWhiteSpace(arguments[i])) i++;
+                yield return arguments[start..i];
+            }
+        }
+    }
+
+    private static bool DoesGitCheckoutMatchManifest(string checkoutDir, ScriptManifest manifest)
+    {
+        var (expectedSlugs, expectedRepoNames) = GetManifestRepoIdentifiers(manifest);
+
+        if (expectedSlugs.Count > 0 || expectedRepoNames.Count > 0)
+        {
+            foreach (var remoteUrl in ReadGitRemoteUrls(checkoutDir))
+            {
+                if (!TryExtractRepoSlug(remoteUrl, out var fullSlug, out var repoName))
+                    continue;
+
+                if (expectedSlugs.Contains(fullSlug) || expectedRepoNames.Contains(repoName))
+                    return true;
+            }
+        }
+
+        // Fallback for local-only git clones with no matching remote: match pyappify.yml top-level name.
+        var pyAppifyName = ReadPyAppifyName(checkoutDir);
+        if (!string.IsNullOrWhiteSpace(pyAppifyName))
+        {
+            if (string.Equals(pyAppifyName, manifest.Id, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            if (!string.IsNullOrWhiteSpace(manifest.Executable))
+            {
+                var exeBaseName = Path.GetFileNameWithoutExtension(manifest.Executable.Trim());
+                if (!string.IsNullOrWhiteSpace(exeBaseName) &&
+                    string.Equals(pyAppifyName, exeBaseName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static (HashSet<string> FullSlugs, HashSet<string> RepoNames) GetManifestRepoIdentifiers(ScriptManifest manifest)
+    {
+        var slugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var repoNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddFromUrlOrSlug(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return;
+            if (TryExtractRepoSlug(value, out var fullSlug, out var repoName))
+            {
+                slugs.Add(fullSlug);
+                repoNames.Add(repoName);
+            }
+        }
+
+        foreach (var source in manifest.GetDownloadSources())
+        {
+            if (source.Type == DownloadSourceType.GitHubRelease)
+                AddFromUrlOrSlug(source.Repo);
+        }
+
+        AddFromUrlOrSlug(manifest.HomepageUrl);
+        return (slugs, repoNames);
+    }
+
+    private static IReadOnlyList<string> ReadGitRemoteUrls(string checkoutDir)
+    {
+        var configPath = ResolveGitConfigPath(checkoutDir);
+        if (configPath is null || !File.Exists(configPath))
+            return Array.Empty<string>();
+
+        var urls = new List<string>();
+        try
+        {
+            var inRemoteSection = false;
+            foreach (var rawLine in File.ReadLines(configPath))
+            {
+                var line = rawLine.Trim();
+                if (line.Length == 0 || line[0] is '#' or ';')
+                    continue;
+
+                if (line[0] == '[')
+                {
+                    inRemoteSection = line.StartsWith("[remote ", StringComparison.OrdinalIgnoreCase);
+                    continue;
+                }
+
+                if (!inRemoteSection) continue;
+
+                var eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+
+                var key = line[..eq].Trim();
+                if (!string.Equals(key, "url", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var value = line[(eq + 1)..].Trim();
+                if (!string.IsNullOrWhiteSpace(value))
+                    urls.Add(value);
+            }
+        }
+        catch
+        {
+            // Ignore unreadable git config files.
+        }
+
+        return urls;
+    }
+
+    private static string? ResolveGitConfigPath(string checkoutDir)
+    {
+        var dotGit = Path.Combine(checkoutDir, ".git");
+        if (Directory.Exists(dotGit))
+            return Path.Combine(dotGit, "config");
+
+        if (!File.Exists(dotGit))
+            return null;
+
+        try
+        {
+            // Worktrees and submodules store a "gitdir: <path>" pointer in .git.
+            var firstLine = File.ReadLines(dotGit).FirstOrDefault()?.Trim();
+            if (firstLine is null || !firstLine.StartsWith("gitdir:", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            var rawGitDir = firstLine["gitdir:".Length..].Trim();
+            if (string.IsNullOrWhiteSpace(rawGitDir))
+                return null;
+
+            var gitDir = Path.IsPathRooted(rawGitDir)
+                ? rawGitDir
+                : Path.GetFullPath(Path.Combine(checkoutDir, rawGitDir));
+
+            var commonDirFile = Path.Combine(gitDir, "commondir");
+            if (File.Exists(commonDirFile))
+            {
+                var rawCommon = File.ReadAllText(commonDirFile).Trim();
+                if (!string.IsNullOrWhiteSpace(rawCommon))
+                {
+                    var commonDir = Path.IsPathRooted(rawCommon)
+                        ? rawCommon
+                        : Path.GetFullPath(Path.Combine(gitDir, rawCommon));
+                    var commonConfig = Path.Combine(commonDir, "config");
+                    if (File.Exists(commonConfig))
+                        return commonConfig;
+                }
+            }
+
+            return Path.Combine(gitDir, "config");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool TryExtractRepoSlug(string rawUrlOrSlug, out string fullSlug, out string repoName)
+    {
+        fullSlug = string.Empty;
+        repoName = string.Empty;
+
+        var value = rawUrlOrSlug.Trim();
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        var queryOrHash = value.IndexOfAny(['?', '#']);
+        if (queryOrHash >= 0)
+            value = value[..queryOrHash];
+
+        value = value.TrimEnd('/', '\\');
+        if (value.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+            value = value[..^4];
+
+        // Normalize SCP-style SSH URLs (e.g. git@github.com:owner/repo).
+        if (!value.Contains("://", StringComparison.Ordinal))
+        {
+            var at = value.IndexOf('@');
+            var colon = at >= 0 ? value.IndexOf(':', at + 1) : -1;
+            if (colon > 0)
+                value = value[(colon + 1)..];
+        }
+        else if (Uri.TryCreate(value, UriKind.Absolute, out var uri))
+        {
+            value = uri.AbsolutePath;
+        }
+
+        var segments = value.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length < 2)
+            return false;
+
+        var owner = segments[^2];
+        var repo = segments[^1];
+        if (string.IsNullOrWhiteSpace(owner) || string.IsNullOrWhiteSpace(repo))
+            return false;
+
+        fullSlug = $"{owner}/{repo}";
+        repoName = repo;
+        return true;
+    }
+
+    private static string? ReadPyAppifyName(string checkoutDir)
+    {
+        var ymlPath = Path.Combine(checkoutDir, GitCheckoutService.PyAppifyYml);
+        if (!File.Exists(ymlPath))
+            return null;
+
+        try
+        {
+            foreach (var rawLine in File.ReadLines(ymlPath))
+            {
+                if (rawLine.Length == 0 || char.IsWhiteSpace(rawLine[0]))
+                    continue;
+
+                var line = rawLine.Trim();
+                if (!line.StartsWith("name:", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var value = line["name:".Length..].Trim();
+                var commentIdx = value.IndexOf(" #", StringComparison.Ordinal);
+                if (commentIdx >= 0)
+                    value = value[..commentIdx].Trim();
+
+                if (value.Length >= 2 &&
+                    ((value[0] == '"' && value[^1] == '"') || (value[0] == '\'' && value[^1] == '\'')))
+                {
+                    value = value[1..^1];
+                }
+
+                return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            }
+        }
+        catch
+        {
+            // Ignore unreadable pyappify.yml files.
+        }
+
+        return null;
     }
 
     private static string? TryMatchShortcut(

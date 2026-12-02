@@ -228,16 +228,26 @@ public partial class ScriptsViewModel : ViewModelBase
             if (!_catalog.TryGetValue(detected.ScriptId, out var catalogManifest))
                 continue;
 
-            var installDir = ManifestService.FindLocalInstallDirectory(catalogManifest, detected.InstallDirectory);
-            if (installDir is null)
-                continue;
+            string? installDir;
+            if (detected.SourceType == DownloadSourceType.GitCheckout)
+            {
+                if (!catalogManifest.IsOkScript || ManifestService.ValidateGitCheckout(detected.InstallDirectory) is not null)
+                    continue;
+                installDir = Path.GetFullPath(detected.InstallDirectory);
+            }
+            else
+            {
+                installDir = ManifestService.FindLocalInstallDirectory(catalogManifest, detected.InstallDirectory);
+                if (installDir is null)
+                    continue;
+            }
 
             var state = GetOrCreateState(catalogManifest.Id);
-            state.SourceType = DownloadSourceType.Local;
+            state.SourceType = detected.SourceType;
             state.LocalDirectory = installDir;
             _appState.AddedProjectIds.Add(catalogManifest.Id);
 
-            var manifest = ManifestService.CreateEffectiveManifest(catalogManifest, DownloadSourceType.Local, installDir);
+            var manifest = ManifestService.CreateEffectiveManifest(catalogManifest, detected.SourceType, installDir);
             var item = AttachItem(new ScriptItemViewModel(manifest, state, _paths));
             Scripts.Add(item);
             added.Add(item);

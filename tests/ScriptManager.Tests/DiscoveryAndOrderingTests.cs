@@ -109,6 +109,86 @@ public class DiscoveryAndOrderingTests : IDisposable
     }
 
     [Fact]
+    public void InstalledAppDiscovery_matches_git_source_checkout_shortcuts()
+    {
+        var okwwRepo = CreateGitRepoDir(
+            "ok-wuthering-waves",
+            remoteUrl: "https://github.com/ok-oldking/ok-wuthering-waves",
+            mainScript: "main.py",
+            pyAppifyYml: "name: \"ok-ww\"\nprofiles:\n  - main_script: \"main.py\"\n");
+        var okGf2Fork = CreateGitRepoDir(
+            "ok-gf2-fork",
+            remoteUrl: "git@github.com:someuser/ok-gf2.git",
+            mainScript: "main.py");
+        var okEfLocalOnly = CreateGitRepoDir(
+            "ok-ef-local",
+            remoteUrl: null,
+            mainScript: "main.py",
+            pyAppifyYml: "name: \"ok-ef\"\nprofiles:\n  - main_script: \"main.py\"\n");
+        var unrelatedRepo = CreateGitRepoDir(
+            "unrelated-python-app",
+            remoteUrl: "https://github.com/someone/unrelated-app.git",
+            mainScript: "main.py");
+        // Submodule URL mentioning ok-ap must NOT cause a false match when remote doesn't match.
+        File.AppendAllText(
+            Path.Combine(unrelatedRepo, ".git", "config"),
+            "\n[submodule \"ok-ap\"]\n\turl = https://github.com/longer-sausage/ok-ap.git\n");
+
+        var catalog = new[]
+        {
+            OkGitManifest("okww", "ok-ww.cmd", "ok-oldking/ok-wuthering-waves"),
+            OkGitManifest("ok-gf2", "ok-gf2.exe", "ok-oldking/ok-gf2"),
+            OkGitManifest("ok-end-field", "ok-ef.exe", "AliceJump/ok-end-field"),
+            OkGitManifest("ok-ap", "ok-ap.exe", "longer-sausage/ok-ap"),
+        };
+
+        var shortcuts = new[]
+        {
+            // Typical Desktop shortcut to a git checkout venv pythonw.exe + main.py
+            new ShortcutInfo(
+                @"C:\Users\me\OneDrive\Desktop\ok-ww (Admin).lnk",
+                Path.Combine(okwwRepo, ".venv", "Scripts", "pythonw.exe"),
+                okwwRepo,
+                Path.Combine(okwwRepo, "main.py")),
+            // Shortcut without WorkingDirectory, resolved via .venv\Scripts\pythonw.exe
+            new ShortcutInfo(
+                @"C:\Users\me\Desktop\ok-gf2.lnk",
+                Path.Combine(okGf2Fork, ".venv", "Scripts", "pythonw.exe"),
+                null,
+                $"-u \"{Path.Combine(okGf2Fork, "main.py")}\""),
+            // Shortcut using system pythonw.exe with script path in Arguments and no WorkingDirectory
+            new ShortcutInfo(
+                @"C:\Users\me\Desktop\ok-ef.lnk",
+                @"C:\Python312\pythonw.exe",
+                null,
+                $"\"{Path.Combine(okEfLocalOnly, "main.py")}\""),
+            // Unrelated git repo shortcut must be ignored
+            new ShortcutInfo(
+                @"C:\Users\me\Desktop\unrelated.lnk",
+                Path.Combine(unrelatedRepo, ".venv", "Scripts", "pythonw.exe"),
+                unrelatedRepo,
+                Path.Combine(unrelatedRepo, "main.py")),
+        };
+
+        var detected = InstalledAppDiscoveryService.MatchShortcutsToCatalog(catalog, shortcuts);
+
+        Assert.Equal(3, detected.Count);
+        Assert.Contains(detected, d =>
+            d.ScriptId == "okww" &&
+            d.InstallDirectory == okwwRepo &&
+            d.SourceType == DownloadSourceType.GitCheckout);
+        Assert.Contains(detected, d =>
+            d.ScriptId == "ok-gf2" &&
+            d.InstallDirectory == okGf2Fork &&
+            d.SourceType == DownloadSourceType.GitCheckout);
+        Assert.Contains(detected, d =>
+            d.ScriptId == "ok-end-field" &&
+            d.InstallDirectory == okEfLocalOnly &&
+            d.SourceType == DownloadSourceType.GitCheckout);
+        Assert.DoesNotContain(detected, d => d.ScriptId == "ok-ap");
+    }
+
+    [Fact]
     public void InstalledAppDiscovery_scans_recursive_and_top_level_locations()
     {
         var desktopDir = Path.Combine(_tempRoot, "Desktop");
@@ -229,6 +309,41 @@ public class DiscoveryAndOrderingTests : IDisposable
         Assert.Equal("secret-cdk", target.MirrorChyanCdk);
         Assert.Equal(new[] { "okww", "m7a" }, target.AddedProjectIds);
         Assert.Equal(@"D:\okww", target.Scripts["okww"].LocalDirectory);
+    }
+
+    private static ScriptManifest OkGitManifest(string id, string exe, string repo) => new()
+    {
+        Id = id,
+        Name = id,
+        Executable = exe,
+        IsOkScript = true,
+        HomepageUrl = $"https://github.com/{repo}",
+        Source = new DownloadSource { Type = DownloadSourceType.GitHubRelease, Repo = repo }
+    };
+
+    private string CreateGitRepoDir(string name, string? remoteUrl, string mainScript, string? pyAppifyYml = null)
+    {
+        var dir = Path.Combine(_tempRoot, name);
+        var gitDir = Path.Combine(dir, ".git");
+        var scriptsDir = Path.Combine(dir, ".venv", "Scripts");
+        Directory.CreateDirectory(gitDir);
+        Directory.CreateDirectory(scriptsDir);
+        File.WriteAllText(Path.Combine(dir, mainScript), "print('ok')\n");
+        File.WriteAllText(Path.Combine(scriptsDir, "pythonw.exe"), string.Empty);
+
+        var config = "[core]\n\trepositoryformatversion = 0\n";
+        if (!string.IsNullOrWhiteSpace(remoteUrl))
+        {
+            config += $"[remote \"origin\"]\n\turl = {remoteUrl}\n";
+        }
+        File.WriteAllText(Path.Combine(gitDir, "config"), config);
+
+        if (pyAppifyYml is not null)
+        {
+            File.WriteAllText(Path.Combine(dir, GitCheckoutService.PyAppifyYml), pyAppifyYml);
+        }
+
+        return dir;
     }
 
     private string CreateAppDir(string name, params string[] files)
