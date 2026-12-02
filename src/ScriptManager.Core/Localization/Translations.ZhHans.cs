@@ -5,9 +5,9 @@ internal static partial class Translations
     public static readonly IReadOnlyDictionary<string, string> ZhHans = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         // App & Navigation
-        ["App_Name"] = "OK脚本管理器",
+        ["App_Name"] = "OK脚本管家",
         ["App_Subtitle"] = "脚本管理与子会话隔离",
-        ["App_WindowTitle"] = "OK脚本管理器 v{0}",
+        ["App_WindowTitle"] = "OK脚本管家 v{0}",
         ["Nav_Scripts"] = "项目管理",
         ["Nav_Reports"] = "运行报告",
         ["Nav_Logs"] = "实时日志",
@@ -19,6 +19,7 @@ internal static partial class Translations
 
         // Common
         ["Common_Ready"] = "就绪",
+        ["Common_Ok"] = "确定",
         ["Common_Cancel"] = "取消",
         ["Common_Close"] = "关闭",
         ["Common_Save"] = "保存",
@@ -274,7 +275,7 @@ internal static partial class Translations
         ["Settings_LanguageTitle"] = "界面语言",
         ["Settings_LanguageSubtitle"] = "切换应用显示语言（立即生效）",
         ["Settings_LangSystem"] = "跟随系统",
-        ["Settings_UpdateTitle"] = "OK脚本管理器 更新",
+        ["Settings_UpdateTitle"] = "OK脚本管家 更新",
         ["Settings_CheckUpdate"] = "检查更新",
         ["Settings_UpdateAndRestart"] = "更新并重启",
         ["Settings_ViewReleasePage"] = "查看发布页",
@@ -297,6 +298,8 @@ internal static partial class Translations
         ["Settings_CdkNotSet"] = "尚未设置 CDK。",
         ["Settings_CdkSaved"] = "CDK 已保存。",
         ["Settings_CdkCleared"] = "CDK 已清除。",
+        ["Settings_CdkValidating"] = "正在验证 CDK...",
+        ["Cdk_InvalidAlertTitle"] = "Mirror酱 CDK 无效",
         ["Settings_NewVersionFmt"] = "新版本 {0}",
         ["Settings_EveryNSeconds"] = "每 {0} 秒",
         ["Settings_NMinutes"] = "{0} 分钟",
@@ -305,9 +308,9 @@ internal static partial class Translations
         ["Settings_NoUpdatePackage"] = "该版本没有更新包，请前往发布页下载完整安装包。",
         ["Settings_UpdateFoundFmt"] = "发现新版本 {0}（{1}更新包 {2}）。",
         ["Settings_CheckUpdateFailed"] = "检查更新失败: {0}",
-        ["Settings_ConfirmUpdateTitle"] = "更新 OK脚本管理器",
-        ["Settings_ConfirmUpdateBusy"] = "更新到 {0} 后 OK脚本管理器 会自动重启，正在运行的项目和队列将被停止。是否继续？",
-        ["Settings_ConfirmUpdateIdle"] = "更新到 {0} 后 OK脚本管理器 会自动重启。是否继续？",
+        ["Settings_ConfirmUpdateTitle"] = "更新 OK脚本管家",
+        ["Settings_ConfirmUpdateBusy"] = "更新到 {0} 后 OK脚本管家 会自动重启，正在运行的项目和队列将被停止。是否继续？",
+        ["Settings_ConfirmUpdateIdle"] = "更新到 {0} 后 OK脚本管家 会自动重启。是否继续？",
         ["Settings_ReplacingFiles"] = "正在替换文件...",
         ["Settings_UpdateRestarting"] = "更新完成，正在重启...",
         ["Settings_UpdateFailed"] = "更新失败: {0}",

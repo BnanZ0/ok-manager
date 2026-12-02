@@ -80,10 +80,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 english.LocalizedAppName=OK-Manager
 #ifdef ChineseSimplifiedIsl
-chinesesimplified.LocalizedAppName=OK脚本管理器
+chinesesimplified.LocalizedAppName=OK脚本管家
 #endif
 #ifdef ChineseTraditionalIsl
-chinesetraditional.LocalizedAppName=OK腳本管理器
+chinesetraditional.LocalizedAppName=OK腳本管家
 #endif
 
 [Tasks]

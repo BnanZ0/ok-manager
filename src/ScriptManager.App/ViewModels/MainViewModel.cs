@@ -270,6 +270,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ScriptsVm.StartScriptHandler = StartScriptAsync;
         ScriptsVm.StopScriptHandler = StopScriptAsync;
         ScriptsVm.RefreshEmulatorsHandler = () => EmulatorVm.RefreshAsync();
+        ScriptsVm.ValidateCdkHandler = async cdk =>
+        {
+            var update = await _appUpdateService.ValidateMirrorChyanCdkAsync(cdk);
+            if (update is not null)
+            {
+                SettingsVm.ApplyDiscoveredUpdate(update);
+            }
+        };
         EmulatorVm.InstancesUpdated += instances => ScriptsVm.SyncEmulatorInstances(instances);
         ScriptsVm.ProjectAdded += script =>
         {

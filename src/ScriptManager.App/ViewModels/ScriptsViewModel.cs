@@ -77,6 +77,16 @@ public partial class ScriptsViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(ConfirmCdkCommand))]
     private string _cdkInput = string.Empty;
 
+    partial void OnCdkInputChanged(string value) => CdkError = string.Empty;
+
+    [ObservableProperty]
+    private string _cdkError = string.Empty;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmCdkCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CancelCdkCommand))]
+    private bool _isValidatingCdk;
+
     private ScriptManifest? _cdkPromptManifest;
     private bool _cdkPromptAddsProject;
 
@@ -103,6 +113,12 @@ public partial class ScriptsViewModel : ViewModelBase
 
     /// <summary>Set by the view: shows a folder picker and returns the chosen local path.</summary>
     public Func<string, Task<string?>>? PickFolderHandler { get; set; }
+
+    /// <summary>Set by the view: shows a modal error alert (title, message).</summary>
+    public Func<string, string, Task>? AlertHandler { get; set; }
+
+    /// <summary>Validates a candidate MirrorChyan CDK (e.g. by checking OK-Manager update). Throws if invalid.</summary>
+    public Func<string, Task>? ValidateCdkHandler { get; set; }
 
     public event Action<ScriptItemViewModel>? ProjectAdded;
 
@@ -363,6 +379,7 @@ public partial class ScriptsViewModel : ViewModelBase
         _cdkPromptManifest = null;
         _cdkPromptAddsProject = false;
         CdkInput = string.Empty;
+        CdkError = string.Empty;
     }
 
     /// <summary>Step 1 → 2: the user picked a project; offer its download sources plus "local".</summary>
@@ -453,10 +470,11 @@ public partial class ScriptsViewModel : ViewModelBase
         _cdkPromptAddsProject = addsProject;
         CdkPromptProjectName = manifest.GetLocalizedName();
         CdkInput = _appState.MirrorChyanCdk ?? string.Empty;
+        CdkError = string.Empty;
         IsCdkPromptOpen = true;
     }
 
-    private bool CanConfirmCdk() => !string.IsNullOrWhiteSpace(CdkInput);
+    private bool CanConfirmCdk() => !IsValidatingCdk && !string.IsNullOrWhiteSpace(CdkInput);
 
     [RelayCommand(CanExecute = nameof(CanConfirmCdk))]
     private async Task ConfirmCdkAsync()
@@ -464,7 +482,33 @@ public partial class ScriptsViewModel : ViewModelBase
         var manifest = _cdkPromptManifest;
         if (manifest is null) return;
 
-        _appState.MirrorChyanCdk = CdkInput.Trim();
+        var cdk = CdkInput.Trim();
+        if (string.IsNullOrWhiteSpace(cdk)) return;
+
+        CdkError = string.Empty;
+        if (ValidateCdkHandler is not null)
+        {
+            IsValidatingCdk = true;
+            try
+            {
+                await ValidateCdkHandler(cdk);
+            }
+            catch (Exception ex)
+            {
+                CdkError = ex.Message;
+                if (AlertHandler is not null)
+                {
+                    await AlertHandler(Loc.Get("Cdk_InvalidAlertTitle"), ex.Message);
+                }
+                return;
+            }
+            finally
+            {
+                IsValidatingCdk = false;
+            }
+        }
+
+        _appState.MirrorChyanCdk = cdk;
         await _stateStore.SaveAsync(_appState);
 
         if (_pendingSource is not null)
@@ -476,7 +520,9 @@ public partial class ScriptsViewModel : ViewModelBase
         CloseAddProject();
     }
 
-    [RelayCommand]
+    private bool CanCancelCdk() => !IsValidatingCdk;
+
+    [RelayCommand(CanExecute = nameof(CanCancelCdk))]
     private void CancelCdk()
     {
         if (_cdkPromptAddsProject)
@@ -486,6 +532,7 @@ public partial class ScriptsViewModel : ViewModelBase
             _pendingSource = null;
             _cdkPromptManifest = null;
             CdkInput = string.Empty;
+            CdkError = string.Empty;
         }
         else
         {

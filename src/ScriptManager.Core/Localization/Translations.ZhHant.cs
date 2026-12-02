@@ -5,9 +5,9 @@ internal static partial class Translations
     public static readonly IReadOnlyDictionary<string, string> ZhHant = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         // App & Navigation
-        ["App_Name"] = "OK腳本管理器",
+        ["App_Name"] = "OK腳本管家",
         ["App_Subtitle"] = "腳本管理與子工作階段隔離",
-        ["App_WindowTitle"] = "OK腳本管理器 v{0}",
+        ["App_WindowTitle"] = "OK腳本管家 v{0}",
         ["Nav_Scripts"] = "專案管理",
         ["Nav_Reports"] = "執行報告",
         ["Nav_Logs"] = "即時日誌",
@@ -19,6 +19,7 @@ internal static partial class Translations
 
         // Common
         ["Common_Ready"] = "就緒",
+        ["Common_Ok"] = "確定",
         ["Common_Cancel"] = "取消",
         ["Common_Close"] = "關閉",
         ["Common_Save"] = "儲存",
@@ -274,7 +275,7 @@ internal static partial class Translations
         ["Settings_LanguageTitle"] = "介面語言",
         ["Settings_LanguageSubtitle"] = "切換應用程式顯示語言（立即生效）",
         ["Settings_LangSystem"] = "跟隨系統",
-        ["Settings_UpdateTitle"] = "OK腳本管理器 更新",
+        ["Settings_UpdateTitle"] = "OK腳本管家 更新",
         ["Settings_CheckUpdate"] = "檢查更新",
         ["Settings_UpdateAndRestart"] = "更新並重啟",
         ["Settings_ViewReleasePage"] = "查看發布頁",
@@ -297,6 +298,8 @@ internal static partial class Translations
         ["Settings_CdkNotSet"] = "尚未設定 CDK。",
         ["Settings_CdkSaved"] = "CDK 已儲存。",
         ["Settings_CdkCleared"] = "CDK 已清除。",
+        ["Settings_CdkValidating"] = "正在驗證 CDK...",
+        ["Cdk_InvalidAlertTitle"] = "Mirror醬 CDK 無效",
         ["Settings_NewVersionFmt"] = "新版本 {0}",
         ["Settings_EveryNSeconds"] = "每 {0} 秒",
         ["Settings_NMinutes"] = "{0} 分鐘",
@@ -305,9 +308,9 @@ internal static partial class Translations
         ["Settings_NoUpdatePackage"] = "該版本沒有更新包，請前往發布頁下載完整安裝包。",
         ["Settings_UpdateFoundFmt"] = "發現新版本 {0}（{1}更新包 {2}）。",
         ["Settings_CheckUpdateFailed"] = "檢查更新失敗: {0}",
-        ["Settings_ConfirmUpdateTitle"] = "更新 OK腳本管理器",
-        ["Settings_ConfirmUpdateBusy"] = "更新到 {0} 後 OK腳本管理器 會自動重啟，正在執行的專案和佇列將被停止。是否繼續？",
-        ["Settings_ConfirmUpdateIdle"] = "更新到 {0} 後 OK腳本管理器 會自動重啟。是否繼續？",
+        ["Settings_ConfirmUpdateTitle"] = "更新 OK腳本管家",
+        ["Settings_ConfirmUpdateBusy"] = "更新到 {0} 後 OK腳本管家 會自動重啟，正在執行的專案和佇列將被停止。是否繼續？",
+        ["Settings_ConfirmUpdateIdle"] = "更新到 {0} 後 OK腳本管家 會自動重啟。是否繼續？",
         ["Settings_ReplacingFiles"] = "正在取代檔案...",
         ["Settings_UpdateRestarting"] = "更新完成，正在重啟...",
         ["Settings_UpdateFailed"] = "更新失敗: {0}",

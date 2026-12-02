@@ -387,8 +387,19 @@
                         <TextBox Text="{Binding CdkInput}"
                                  PlaceholderText="{Binding [Scripts_CdkPlaceholder], Source={x:Static loc:Loc.Instance}}"
                                  PasswordChar="●"
-                                 RevealPassword="{Binding #ShowCdk.IsChecked}" />
-                        <CheckBox x:Name="ShowCdk" Content="{Binding [Scripts_ShowCdk], Source={x:Static loc:Loc.Instance}}" />
+                                 RevealPassword="{Binding #ShowCdk.IsChecked}"
+                                 IsEnabled="{Binding !IsValidatingCdk}" />
+                        <StackPanel Orientation="Horizontal" Spacing="16">
+                            <CheckBox x:Name="ShowCdk" Content="{Binding [Scripts_ShowCdk], Source={x:Static loc:Loc.Instance}}" />
+                            <TextBlock Text="{Binding [Settings_CdkValidating], Source={x:Static loc:Loc.Instance}}"
+                                       Classes="muted"
+                                       VerticalAlignment="Center"
+                                       IsVisible="{Binding IsValidatingCdk}" />
+                        </StackPanel>
+                        <Border IsVisible="{Binding CdkError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                Background="#33DC2626" CornerRadius="6" Padding="10,6">
+                            <TextBlock Text="{Binding CdkError}" FontSize="12" TextWrapping="Wrap" />
+                        </Border>
 
                         <Grid ColumnDefinitions="*,Auto">
                             <Button Content="{Binding [Scripts_GetCdkLink], Source={x:Static loc:Loc.Instance}}"

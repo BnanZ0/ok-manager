@@ -19,6 +19,7 @@ internal static partial class Translations
 
         // Common
         ["Common_Ready"] = "Ready",
+        ["Common_Ok"] = "OK",
         ["Common_Cancel"] = "Cancel",
         ["Common_Close"] = "Close",
         ["Common_Save"] = "Save",
@@ -297,6 +298,8 @@ internal static partial class Translations
         ["Settings_CdkNotSet"] = "CDK is not set.",
         ["Settings_CdkSaved"] = "CDK saved.",
         ["Settings_CdkCleared"] = "CDK cleared.",
+        ["Settings_CdkValidating"] = "Validating CDK...",
+        ["Cdk_InvalidAlertTitle"] = "Invalid MirrorChyan CDK",
         ["Settings_NewVersionFmt"] = "New Version {0}",
         ["Settings_EveryNSeconds"] = "Every {0}s",
         ["Settings_NMinutes"] = "{0} min",

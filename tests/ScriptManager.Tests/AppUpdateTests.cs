@@ -346,6 +346,114 @@ public sealed class AppUpdateTests : IDisposable
         Assert.Equal("GitHub", update!.SourceLabel);
     }
 
+    [Fact]
+    public async Task ValidateMirrorChyanCdk_UsesCandidateCdkAndReturnsUpdate()
+    {
+        Uri? capturedUri = null;
+        const string mirrorBody = """
+            {"code":0,"msg":"success","data":{"version_name":"v0.2.0","version_number":20,
+             "url":"https://mirrorchyan.com/api/resources/download/TOKEN","sha256":"ABCDEF",
+             "channel":"stable","filesize":54321,"release_note":"- MirrorChyan update"}}
+            """;
+        using var mirrorHttp = new HttpClient(new FuncHandler(req =>
+        {
+            capturedUri = req.RequestUri;
+            return JsonResponse(mirrorBody);
+        }));
+        using var gitHubHttp = new HttpClient(new FuncHandler(_ =>
+            throw new InvalidOperationException("GitHub should not be called during CDK validation.")));
+
+        using var mirror = new MirrorChyanService(() => "old-stored-cdk", mirrorHttp);
+        using var gitHub = new GitHubReleaseService(gitHubHttp);
+        using var updater = new AppUpdateService(new AppPaths(_root), gitHub, mirror, gitHubHttp);
+
+        var update = await updater.ValidateMirrorChyanCdkAsync("  candidate-cdk  ", "0.1.5");
+
+        Assert.NotNull(capturedUri);
+        Assert.Contains("/api/resources/ok-manager/latest?", capturedUri!.AbsoluteUri);
+        Assert.Contains("cdk=candidate-cdk", capturedUri.Query);
+        Assert.NotNull(update);
+        Assert.Equal("Mirror酱", update!.SourceLabel);
+        Assert.Equal("0.2.0", update.Version);
+    }
+
+    [Fact]
+    public async Task ValidateMirrorChyanCdk_ReturnsNullWhenUpToDate()
+    {
+        const string mirrorBody = """
+            {"code":0,"msg":"success","data":{"version_name":"v0.2.0","version_number":20,
+             "url":"","channel":"stable"}}
+            """;
+        using var mirrorHttp = new HttpClient(new FuncHandler(_ => JsonResponse(mirrorBody)));
+        using var gitHubHttp = new HttpClient(new FuncHandler(_ =>
+            throw new InvalidOperationException("GitHub should not be called during CDK validation.")));
+
+        using var mirror = new MirrorChyanService(() => null, mirrorHttp);
+        using var gitHub = new GitHubReleaseService(gitHubHttp);
+        using var updater = new AppUpdateService(new AppPaths(_root), gitHub, mirror, gitHubHttp);
+
+        var update = await updater.ValidateMirrorChyanCdkAsync("valid-cdk", "0.2.0");
+
+        Assert.Null(update);
+    }
+
+    [Fact]
+    public async Task ValidateMirrorChyanCdk_ThrowsOnInvalidCdkWithoutGitHubFallback()
+    {
+        using var mirrorHttp = new HttpClient(new FuncHandler(_ =>
+            JsonResponse("""{"code":7002,"msg":"invalid cdk","data":null}""", HttpStatusCode.Forbidden)));
+        using var gitHubHttp = new HttpClient(new FuncHandler(_ =>
+            throw new InvalidOperationException("GitHub should not be called during CDK validation.")));
+
+        using var mirror = new MirrorChyanService(() => null, mirrorHttp);
+        using var gitHub = new GitHubReleaseService(gitHubHttp);
+        using var updater = new AppUpdateService(new AppPaths(_root), gitHub, mirror, gitHubHttp);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => updater.ValidateMirrorChyanCdkAsync("bad-cdk", "0.1.5"));
+
+        Assert.Contains("无效", ex.Message);
+    }
+
+    [Fact]
+    public async Task ValidateMirrorChyanCdk_ThrowsWhenNewerVersionHasNoDownloadUrl()
+    {
+        const string mirrorBody = """
+            {"code":0,"msg":"success","data":{"version_name":"v0.2.0","version_number":20,
+             "url":"","channel":"stable"}}
+            """;
+        using var mirrorHttp = new HttpClient(new FuncHandler(_ => JsonResponse(mirrorBody)));
+        using var gitHubHttp = new HttpClient(new FuncHandler(_ =>
+            throw new InvalidOperationException("GitHub should not be called during CDK validation.")));
+
+        using var mirror = new MirrorChyanService(() => null, mirrorHttp);
+        using var gitHub = new GitHubReleaseService(gitHubHttp);
+        using var updater = new AppUpdateService(new AppPaths(_root), gitHub, mirror, gitHubHttp);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => updater.ValidateMirrorChyanCdkAsync("bad-cdk", "0.1.5"));
+
+        Assert.Contains("CDK", ex.Message);
+    }
+
+    [Fact]
+    public async Task ValidateMirrorChyanCdk_RejectsEmptyCdk()
+    {
+        using var mirrorHttp = new HttpClient(new FuncHandler(_ =>
+            throw new InvalidOperationException("HTTP should not be called for empty CDK.")));
+        using var gitHubHttp = new HttpClient(new FuncHandler(_ =>
+            throw new InvalidOperationException("GitHub should not be called.")));
+
+        using var mirror = new MirrorChyanService(() => null, mirrorHttp);
+        using var gitHub = new GitHubReleaseService(gitHubHttp);
+        using var updater = new AppUpdateService(new AppPaths(_root), gitHub, mirror, gitHubHttp);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => updater.ValidateMirrorChyanCdkAsync("   ", "0.1.5"));
+
+        Assert.Contains("CDK", ex.Message);
+    }
+
     /// <summary>
     /// Live check against MirrorChyan for OK-Manager itself using mirrorchyan.local.json at the repo root.
     /// Does nothing when that file is absent.

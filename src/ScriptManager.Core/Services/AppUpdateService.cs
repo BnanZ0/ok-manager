@@ -131,7 +131,7 @@ public sealed class AppUpdateService : IDisposable
         {
             try
             {
-                var (handled, mirrorUpdate) = await TryCheckMirrorChyanAsync(currentVersion, cancellationToken)
+                var (handled, mirrorUpdate) = await TryCheckMirrorChyanAsync(currentVersion, cdkOverride: null, cancellationToken)
                     .ConfigureAwait(false);
                 if (handled)
                     return mirrorUpdate;
@@ -163,8 +163,36 @@ public sealed class AppUpdateService : IDisposable
         };
     }
 
+    /// <summary>
+    /// Validates a candidate MirrorChyan CDK by checking for an OK-Manager update with it.
+    /// Returns the available update when a newer version exists, or null when already up to date.
+    /// Throws when the CDK is empty, invalid, expired, or rejected by MirrorChyan.
+    /// </summary>
+    public async Task<AppUpdateInfo?> ValidateMirrorChyanCdkAsync(
+        string? cdk,
+        string? currentVersion = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_mirrorChyan is null)
+            throw new InvalidOperationException("MirrorChyan service is not configured.");
+
+        var trimmed = cdk?.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+            throw new InvalidOperationException("未设置 Mirror酱 CDK，请在「设置」页填写。");
+
+        currentVersion ??= CurrentVersion;
+        var (handled, update) = await TryCheckMirrorChyanAsync(currentVersion, trimmed, cancellationToken)
+            .ConfigureAwait(false);
+        if (!handled)
+        {
+            throw new InvalidOperationException("Mirror酱 未返回下载地址，请确认 CDK 有效且属于该资源。");
+        }
+
+        return update;
+    }
+
     private async Task<(bool Handled, AppUpdateInfo? Update)> TryCheckMirrorChyanAsync(
-        string currentVersion, CancellationToken cancellationToken)
+        string currentVersion, string? cdkOverride, CancellationToken cancellationToken)
     {
         var source = new DownloadSource
         {
@@ -177,8 +205,9 @@ public sealed class AppUpdateService : IDisposable
         };
 
         var currentTag = FormatTag(currentVersion);
-        var result = await _mirrorChyan!.CheckLatestResourceAsync(source, currentTag, cancellationToken)
-            .ConfigureAwait(false);
+        var result = cdkOverride is null
+            ? await _mirrorChyan!.CheckLatestResourceAsync(source, currentTag, cancellationToken).ConfigureAwait(false)
+            : await _mirrorChyan!.CheckLatestResourceWithCdkAsync(source, cdkOverride, currentTag, cancellationToken).ConfigureAwait(false);
         var latest = GitHubReleaseService.NormalizeVersion(result.VersionName);
         if (CompareVersions(latest, currentVersion) <= 0)
             return (true, null);

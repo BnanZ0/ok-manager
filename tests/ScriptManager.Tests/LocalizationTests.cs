@@ -44,15 +44,15 @@ public sealed class LocalizationTests : IDisposable
     [Fact]
     public void AppNameAndTitle_MatchExpectedNamesPerLanguage()
     {
-        Assert.Equal("OK脚本管理器", Loc.Get("App_Name", AppLanguage.ZhHans));
-        Assert.Equal("OK腳本管理器", Loc.Get("App_Name", AppLanguage.ZhHant));
+        Assert.Equal("OK脚本管家", Loc.Get("App_Name", AppLanguage.ZhHans));
+        Assert.Equal("OK腳本管家", Loc.Get("App_Name", AppLanguage.ZhHant));
         Assert.Equal("OK-Manager", Loc.Get("App_Name", AppLanguage.En));
 
         Loc.SetLanguage(AppLanguage.ZhHans);
-        Assert.Equal("OK脚本管理器 v1.2.3", Loc.Format("App_WindowTitle", "1.2.3"));
+        Assert.Equal("OK脚本管家 v1.2.3", Loc.Format("App_WindowTitle", "1.2.3"));
 
         Loc.SetLanguage(AppLanguage.ZhHant);
-        Assert.Equal("OK腳本管理器 v1.2.3", Loc.Format("App_WindowTitle", "1.2.3"));
+        Assert.Equal("OK腳本管家 v1.2.3", Loc.Format("App_WindowTitle", "1.2.3"));
 
         Loc.SetLanguage(AppLanguage.En);
         Assert.Equal("OK-Manager v1.2.3", Loc.Format("App_WindowTitle", "1.2.3"));

@@ -36,15 +36,22 @@ public sealed class MirrorChyanService : IDisposable
 
     public bool HasCdk => !string.IsNullOrWhiteSpace(_cdkProvider()?.Trim());
 
-    public async Task<MirrorChyanLatestResult> CheckLatestResourceAsync(
+    public Task<MirrorChyanLatestResult> CheckLatestResourceAsync(
         DownloadSource source,
+        string? currentVersion = null,
+        CancellationToken cancellationToken = default)
+        => CheckLatestResourceWithCdkAsync(source, _cdkProvider()?.Trim(), currentVersion, cancellationToken);
+
+    public async Task<MirrorChyanLatestResult> CheckLatestResourceWithCdkAsync(
+        DownloadSource source,
+        string? cdk,
         string? currentVersion = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(source.ResourceId))
             throw new InvalidOperationException("MirrorChyan source requires 'source.resourceId'.");
 
-        var cdk = _cdkProvider()?.Trim();
+        cdk = cdk?.Trim();
         if (string.IsNullOrWhiteSpace(cdk))
         {
             throw new InvalidOperationException("未设置 Mirror酱 CDK，请在「设置」页填写。");

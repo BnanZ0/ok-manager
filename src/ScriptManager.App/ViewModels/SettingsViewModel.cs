@@ -98,18 +98,32 @@ public partial class SettingsViewModel : ViewModelBase
     [NotifyCanExecuteChangedFor(nameof(SaveCdkCommand))]
     private string _cdkInput = string.Empty;
 
+    partial void OnCdkInputChanged(string value) => CdkError = string.Empty;
+
     [ObservableProperty]
     private string _cdkStatus = string.Empty;
 
     [ObservableProperty]
+    private string _cdkError = string.Empty;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCdkCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ClearCdkCommand))]
+    private bool _isValidatingCdk;
+
+    [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ClearCdkCommand))]
     private bool _hasCdk;
+
+    /// <summary>Shows a modal error alert (title, message). Set by the view.</summary>
+    public Func<string, string, Task>? AlertHandler { get; set; }
 
     /// <summary>Re-reads saved values (the CDK can also be entered while adding a project).</summary>
     public void Reload()
     {
         CdkInput = _appState.MirrorChyanCdk ?? string.Empty;
         HasCdk = !string.IsNullOrWhiteSpace(_appState.MirrorChyanCdk);
+        CdkError = string.Empty;
         CdkStatus = HasCdk ? Loc.Get("Settings_CdkSet") : Loc.Get("Settings_CdkNotSet");
     }
 
@@ -189,23 +203,53 @@ public partial class SettingsViewModel : ViewModelBase
         await _stateStore.SaveAsync(_appState);
     }
 
-    private bool CanSaveCdk() => !string.IsNullOrWhiteSpace(CdkInput);
+    private bool CanSaveCdk() => !IsValidatingCdk && !string.IsNullOrWhiteSpace(CdkInput);
 
     [RelayCommand(CanExecute = nameof(CanSaveCdk))]
     private async Task SaveCdkAsync()
     {
-        _appState.MirrorChyanCdk = CdkInput.Trim();
-        await _stateStore.SaveAsync(_appState);
-        HasCdk = true;
-        CdkStatus = Loc.Get("Settings_CdkSaved");
+        var cdk = CdkInput.Trim();
+        if (string.IsNullOrWhiteSpace(cdk)) return;
+
+        IsValidatingCdk = true;
+        CdkError = string.Empty;
+        CdkStatus = Loc.Get("Settings_CdkValidating");
+        try
+        {
+            var update = await _updateService.ValidateMirrorChyanCdkAsync(cdk);
+            _appState.MirrorChyanCdk = cdk;
+            await _stateStore.SaveAsync(_appState);
+            HasCdk = true;
+            CdkStatus = Loc.Get("Settings_CdkSaved");
+            if (update is not null)
+            {
+                ApplyDiscoveredUpdate(update);
+            }
+        }
+        catch (Exception ex)
+        {
+            CdkStatus = HasCdk ? Loc.Get("Settings_CdkSet") : Loc.Get("Settings_CdkNotSet");
+            CdkError = ex.Message;
+            if (AlertHandler is not null)
+            {
+                await AlertHandler(Loc.Get("Cdk_InvalidAlertTitle"), ex.Message);
+            }
+        }
+        finally
+        {
+            IsValidatingCdk = false;
+        }
     }
 
-    [RelayCommand(CanExecute = nameof(HasCdk))]
+    private bool CanClearCdk() => HasCdk && !IsValidatingCdk;
+
+    [RelayCommand(CanExecute = nameof(CanClearCdk))]
     private async Task ClearCdkAsync()
     {
         _appState.MirrorChyanCdk = null;
         await _stateStore.SaveAsync(_appState);
         CdkInput = string.Empty;
+        CdkError = string.Empty;
         HasCdk = false;
         CdkStatus = Loc.Get("Settings_CdkCleared");
     }
@@ -354,18 +398,14 @@ public partial class SettingsViewModel : ViewModelBase
         try
         {
             var update = await _updateService.CheckForUpdateAsync();
-            AvailableUpdate = update;
             if (update is null)
             {
+                AvailableUpdate = null;
                 if (!silent) UpdateStatus = Loc.Get("Settings_UpToDate");
             }
             else
             {
-                var sourcePart = string.IsNullOrWhiteSpace(update.SourceLabel) ? string.Empty : $"{update.SourceLabel}, ";
-                UpdateStatus = !update.CanApply
-                    ? Loc.Get("Settings_NoUpdatePackage")
-                    : Loc.Format("Settings_UpdateFoundFmt", update.TagName, sourcePart, FormatSize(update.DownloadSize));
-                UpdateFound?.Invoke(update);
+                ApplyDiscoveredUpdate(update);
             }
         }
         catch (Exception ex)
@@ -376,6 +416,17 @@ public partial class SettingsViewModel : ViewModelBase
         {
             IsCheckingUpdate = false;
         }
+    }
+
+    /// <summary>Surfaces an update found during a check (including CDK validation).</summary>
+    public void ApplyDiscoveredUpdate(AppUpdateInfo update)
+    {
+        AvailableUpdate = update;
+        var sourcePart = string.IsNullOrWhiteSpace(update.SourceLabel) ? string.Empty : $"{update.SourceLabel}, ";
+        UpdateStatus = !update.CanApply
+            ? Loc.Get("Settings_NoUpdatePackage")
+            : Loc.Format("Settings_UpdateFoundFmt", update.TagName, sourcePart, FormatSize(update.DownloadSize));
+        UpdateFound?.Invoke(update);
     }
 
     private bool CanInstallAppUpdate() => AvailableUpdate?.CanApply == true && !IsCheckingUpdate && !IsUpdating;
