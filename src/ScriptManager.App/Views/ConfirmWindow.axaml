@@ -8,7 +8,7 @@
         CanMaximize="False"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner"
-        Icon="/Assets/avalonia-logo.ico">
+        Icon="/Assets/ok-manager.ico">
 
     <StackPanel Margin="24,20" Spacing="16">
         <TextBlock x:Name="HeaderText" Classes="section-title" />

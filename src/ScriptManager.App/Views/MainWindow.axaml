@@ -8,7 +8,7 @@
         MinWidth="900" MinHeight="600"
         x:Class="ScriptManager.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Icon="/Assets/avalonia-logo.ico"
+        Icon="/Assets/ok-manager.ico"
         Title="{Binding WindowTitle}">
 
     <Design.DataContext>
