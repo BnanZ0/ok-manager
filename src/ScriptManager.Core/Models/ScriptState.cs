@@ -91,6 +91,27 @@ public sealed class AppState
     /// Stored only in the local, git-ignored state.json.
     /// </summary>
     public string? MirrorChyanCdk { get; set; }
+
+    public void CopyFrom(AppState source)
+    {
+        ThemePreference = source.ThemePreference;
+        ChildSessionWidth = source.ChildSessionWidth;
+        ChildSessionHeight = source.ChildSessionHeight;
+        ChildSessionMatchPrimary = source.ChildSessionMatchPrimary;
+        AutoCheckAppUpdate = source.AutoCheckAppUpdate;
+        RunReportEnabled = source.RunReportEnabled;
+        RunReportIntervalSeconds = source.RunReportIntervalSeconds;
+        RunReportStuckMinutes = source.RunReportStuckMinutes;
+        LastRunVersion = source.LastRunVersion;
+        MirrorChyanCdk = source.MirrorChyanCdk;
+
+        Scripts.Clear();
+        foreach (var kv in source.Scripts)
+            Scripts[kv.Key] = kv.Value;
+
+        AddedProjectIds.Clear();
+        AddedProjectIds.AddRange(source.AddedProjectIds);
+    }
 }
 
 public sealed class ReleaseInfo

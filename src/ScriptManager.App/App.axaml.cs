@@ -43,11 +43,17 @@ public partial class App : Application
 
             desktop.MainWindow = mainWindow;
 
-            if (desktop.Args is { Length: > 0 } args &&
-                args.Any(a => string.Equals(a, "--run-queue", StringComparison.OrdinalIgnoreCase)))
+            var runQueue = desktop.Args is { Length: > 0 } args &&
+                args.Any(a => string.Equals(a, "--run-queue", StringComparison.OrdinalIgnoreCase));
+
+            mainWindow.Opened += async (_, _) =>
             {
-                mainWindow.Opened += (_, _) => _ = mainVm.QueueVm.StartQueueCommand.ExecuteAsync(null);
-            }
+                await mainVm.InitializeAsync();
+                if (runQueue)
+                {
+                    await mainVm.QueueVm.StartQueueCommand.ExecuteAsync(null);
+                }
+            };
         }
 
         base.OnFrameworkInitializationCompleted();

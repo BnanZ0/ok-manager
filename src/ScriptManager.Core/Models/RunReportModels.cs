@@ -36,10 +36,17 @@ public sealed class GameWindowSpec
         return true;
     }
 
-    private static string NormalizeProcess(string name)
+    public static string NormalizeProcess(string name)
     {
         var trimmed = Path.GetFileName(name.Trim());
         return trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? trimmed[..^4] : trimmed;
+    }
+
+    public static string? NormalizeProcessOrNull(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var normalized = NormalizeProcess(name);
+        return string.IsNullOrWhiteSpace(normalized) ? null : normalized;
     }
 }
 

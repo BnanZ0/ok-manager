@@ -67,6 +67,18 @@ public partial class SettingsViewModel : ViewModelBase
         CdkStatus = HasCdk ? "已设置 CDK。" : "尚未设置 CDK。";
     }
 
+    /// <summary>Syncs all settings from <see cref="AppState"/> after async startup load.</summary>
+    public void ApplyLoadedState()
+    {
+        AutoCheckAppUpdate = _appState.AutoCheckAppUpdate;
+        RunReportEnabled = _appState.RunReportEnabled;
+        SelectedReportInterval = Closest(ReportIntervals, _appState.RunReportIntervalSeconds);
+        SelectedStuckMinutes = Closest(StuckMinuteOptions, _appState.RunReportStuckMinutes);
+        SelectedTheme = ThemeOptions.FirstOrDefault(t => t.Key == _appState.ThemePreference) ?? ThemeOptions[0];
+        ApplyTheme(SelectedTheme.Key);
+        Reload();
+    }
+
     async partial void OnSelectedThemeChanged(ThemeOption value)
     {
         if (value is null) return;

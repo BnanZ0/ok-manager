@@ -22,14 +22,14 @@ public partial class ScriptsViewModel : ViewModelBase
         _appState = appState;
         Queue = queue;
         Scripts.CollectionChanged += (_, _) => UpdateQueueCount();
-
-        ReloadManifests();
+        _bannerMessage = "正在加载项目...";
     }
 
     /// <summary>The run queue, shown as a panel on the project page.</summary>
     public QueueViewModel Queue { get; }
 
     private readonly Dictionary<string, ScriptManifest> _catalog = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _detectedGameProcesses = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Projects the user has added.</summary>
     public ObservableCollection<ScriptItemViewModel> Scripts { get; } = new();
@@ -39,8 +39,12 @@ public partial class ScriptsViewModel : ViewModelBase
 
     public ObservableCollection<string> LoadWarnings { get; } = new();
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNoProjects))]
+    private bool _isLoading = true;
+
     public bool HasProjects => Scripts.Count > 0;
-    public bool HasNoProjects => Scripts.Count == 0;
+    public bool HasNoProjects => !IsLoading && Scripts.Count == 0;
     public bool HasAvailableProjects => AvailableProjects.Count > 0;
     public bool HasNoAvailableProjects => AvailableProjects.Count == 0;
 
@@ -118,11 +122,15 @@ public partial class ScriptsViewModel : ViewModelBase
 
     public void ReloadManifests()
     {
+        ApplyManifests(_manifestService.LoadAll());
+    }
+
+    public void ApplyManifests(ManifestLoadResult result)
+    {
         Scripts.Clear();
         LoadWarnings.Clear();
         _catalog.Clear();
 
-        var result = _manifestService.LoadAll();
         foreach (var err in result.Errors)
         {
             LoadWarnings.Add(err);
@@ -142,8 +150,59 @@ public partial class ScriptsViewModel : ViewModelBase
             }
         }
 
+        IsLoading = false;
         RefreshAvailableProjects();
         UpdateBanner(result.Errors.Count);
+    }
+
+    public void UpdateDetectedGames(IReadOnlySet<string> detectedGameProcesses)
+    {
+        _detectedGameProcesses = new HashSet<string>(detectedGameProcesses, StringComparer.OrdinalIgnoreCase);
+        RefreshAvailableProjects();
+    }
+
+    /// <summary>
+    /// Adds apps auto-detected from Start Menu / Desktop / Pinned Taskbar shortcuts as local projects
+    /// when they are not already in the user's project list.
+    /// </summary>
+    public async Task<IReadOnlyList<ScriptItemViewModel>> AddDetectedLocalProjectsAsync(IReadOnlyList<DetectedInstalledApp> detectedApps)
+    {
+        var added = new List<ScriptItemViewModel>();
+        foreach (var detected in detectedApps)
+        {
+            if (_appState.AddedProjectIds.Contains(detected.ScriptId, StringComparer.OrdinalIgnoreCase) ||
+                Scripts.Any(s => string.Equals(s.Id, detected.ScriptId, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            if (!_catalog.TryGetValue(detected.ScriptId, out var catalogManifest))
+                continue;
+
+            var installDir = ManifestService.FindLocalInstallDirectory(catalogManifest, detected.InstallDirectory);
+            if (installDir is null)
+                continue;
+
+            var state = GetOrCreateState(catalogManifest.Id);
+            state.SourceType = DownloadSourceType.Local;
+            state.LocalDirectory = installDir;
+            _appState.AddedProjectIds.Add(catalogManifest.Id);
+
+            var manifest = ManifestService.CreateEffectiveManifest(catalogManifest, DownloadSourceType.Local, installDir);
+            var item = AttachItem(new ScriptItemViewModel(manifest, state, _paths));
+            Scripts.Add(item);
+            added.Add(item);
+            ProjectAdded?.Invoke(item);
+        }
+
+        if (added.Count > 0)
+        {
+            await _stateStore.SaveAsync(_appState);
+            RefreshAvailableProjects();
+            UpdateBanner(LoadWarnings.Count);
+        }
+
+        return added;
     }
 
     /// <summary>Projects whose queue dropdown is set to run, in card order.</summary>
@@ -186,12 +245,26 @@ public partial class ScriptsViewModel : ViewModelBase
     private void RefreshAvailableProjects()
     {
         AvailableProjects.Clear();
-        foreach (var manifest in _catalog.Values)
+
+        var gamesWithInstalledApp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var script in Scripts)
         {
-            if (!Scripts.Any(s => string.Equals(s.Id, manifest.Id, StringComparison.OrdinalIgnoreCase)))
-            {
-                AvailableProjects.Add(new CatalogProjectViewModel(manifest));
-            }
+            var gameKey = GameWindowSpec.NormalizeProcessOrNull(script.Manifest.GameWindow?.Process);
+            if (gameKey is not null)
+                gamesWithInstalledApp.Add(gameKey);
+        }
+
+        var unadded = _catalog.Values
+            .Where(m => !Scripts.Any(s => string.Equals(s.Id, m.Id, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+
+        var ordered = CatalogProjectOrdering.Order(unadded, _detectedGameProcesses, gamesWithInstalledApp);
+        foreach (var entry in ordered)
+        {
+            AvailableProjects.Add(new CatalogProjectViewModel(
+                entry.Manifest,
+                entry.IsGameDetected,
+                entry.GameAlreadyHasApp));
         }
 
         OnPropertyChanged(nameof(HasProjects));

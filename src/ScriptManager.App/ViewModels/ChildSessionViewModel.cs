@@ -10,6 +10,7 @@ public partial class ChildSessionViewModel : ViewModelBase
 {
     private readonly StateStoreService _stateStore;
     private readonly AppState _appState;
+    private bool _suppressSave;
 
     public ChildSessionViewModel(StateStoreService stateStore, AppState appState)
     {
@@ -25,10 +26,27 @@ public partial class ChildSessionViewModel : ViewModelBase
             new("跟随主显示器", 0, 0, MatchPrimary: true)
         };
 
-        SelectedResolution = appState.ChildSessionMatchPrimary
+        _selectedResolution = ResolvePresetFromState(appState);
+    }
+
+    private ChildSessionResolutionPreset ResolvePresetFromState(AppState state)
+        => state.ChildSessionMatchPrimary
             ? ResolutionPresets.Last()
-            : ResolutionPresets.FirstOrDefault(p => p.Width == appState.ChildSessionWidth && p.Height == appState.ChildSessionHeight)
+            : ResolutionPresets.FirstOrDefault(p => p.Width == state.ChildSessionWidth && p.Height == state.ChildSessionHeight)
               ?? ResolutionPresets[0];
+
+    /// <summary>Syncs resolution preset from <see cref="AppState"/> after async startup load.</summary>
+    public void ApplyLoadedState()
+    {
+        _suppressSave = true;
+        try
+        {
+            SelectedResolution = ResolvePresetFromState(_appState);
+        }
+        finally
+        {
+            _suppressSave = false;
+        }
     }
 
     public ObservableCollection<ChildSessionResolutionPreset> ResolutionPresets { get; }
@@ -107,7 +125,7 @@ public partial class ChildSessionViewModel : ViewModelBase
 
     partial void OnSelectedResolutionChanged(ChildSessionResolutionPreset value)
     {
-        if (value is null) return;
+        if (value is null || _suppressSave) return;
         _appState.ChildSessionMatchPrimary = value.MatchPrimary;
         if (!value.MatchPrimary)
         {

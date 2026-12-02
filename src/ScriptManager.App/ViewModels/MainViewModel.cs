@@ -30,9 +30,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly AppUpdateService _appUpdateService;
     private readonly EmulatorDiscoveryService _emulatorDiscovery;
     private readonly EmulatorManagerService _emulatorManager;
+    private readonly InstalledAppDiscoveryService _appDiscovery;
+    private readonly GameDiscoveryService _gameDiscovery;
     private readonly ScriptRunAdapterRegistry _runAdapters = new();
 
     private CancellationTokenSource? _queueCts;
+    private Task? _initializeTask;
     private bool _disposed;
 
     public AppPaths Paths { get; }
@@ -50,13 +53,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public MainViewModel()
     {
         Paths = new AppPaths();
-        Paths.EnsureDirectoriesExist();
-        var paths = Paths;
-        _ = Task.Run(() => RunMonitor.DeleteExpiredReports(paths)); // also after each run
-
         ManifestService = new ManifestService(Paths);
         StateStore = new StateStoreService(Paths);
-        AppState = StateStore.Load();
+        AppState = new AppState();
 
         _logHub = new LogHubService(Paths);
         _gitHubReleaseService = new GitHubReleaseService();
@@ -77,6 +76,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ChildSessionVm = new ChildSessionViewModel(StateStore, AppState);
         _emulatorDiscovery = new EmulatorDiscoveryService();
         _emulatorManager = new EmulatorManagerService(_emulatorDiscovery, _logHub);
+        _appDiscovery = new InstalledAppDiscoveryService();
+        _gameDiscovery = new GameDiscoveryService();
         EmulatorVm = new EmulatorViewModel(_emulatorManager, msg => StatusBarText = msg);
         _appUpdateService = new AppUpdateService(Paths, _gitHubReleaseService, _mirrorChyanService);
         SettingsVm = new SettingsViewModel(StateStore, AppState, _appUpdateService);
@@ -99,10 +100,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _coordinator = new ScriptExecutionCoordinator(
             new IScriptSessionRunner[] { _mainRunner, _childRunner }, _logHub, Paths, () => AppState.GetRunMonitorOptions());
 
-        foreach (var script in ScriptsVm.Scripts)
-        {
-            LogsVm.EnsureScriptFilter(script.Id);
-        }
         LogsVm.EnsureScriptFilter("child-session");
         LogsVm.EnsureScriptFilter(EmulatorManagerService.LogScriptId);
 
@@ -118,12 +115,98 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         CurrentPage = ScriptsVm;
         ActiveNavKey = "Scripts";
+    }
 
-        _logHub.LogInfo("system", $"OK-Manager 已启动，已添加 {ScriptsVm.Scripts.Count} 个项目。", "系统");
-        AnnounceVersionChange();
+    /// <summary>
+    /// Loads saved state and manifests off the UI thread so the window opens immediately,
+    /// then runs shortcut app discovery, game detection, emulator scan, and update checks asynchronously.
+    /// </summary>
+    public Task InitializeAsync() => _initializeTask ??= InitializeCoreAsync();
+
+    private async Task InitializeCoreAsync()
+    {
+        var (loadedState, manifestResult) = await Task.Run(() =>
+        {
+            Paths.EnsureDirectoriesExist();
+            var state = StateStore.Load();
+            var manifests = ManifestService.LoadAll();
+            foreach (var manifest in manifests.Manifests)
+            {
+                ProjectIcons.Load(manifest.IconPath);
+            }
+            return (state, manifests);
+        }).ConfigureAwait(false);
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_disposed) return;
+
+            AppState.CopyFrom(loadedState);
+            SettingsVm.ApplyLoadedState();
+            ChildSessionVm.ApplyLoadedState();
+            ScriptsVm.ApplyManifests(manifestResult);
+
+            foreach (var script in ScriptsVm.Scripts)
+            {
+                LogsVm.EnsureScriptFilter(script.Id);
+            }
+
+            _logHub.LogInfo("system", $"OK-Manager 已启动，已添加 {ScriptsVm.Scripts.Count} 个项目。", "系统");
+            AnnounceVersionChange();
+        });
+
+        if (_disposed) return;
+
+        var paths = Paths;
+        _ = Task.Run(() => RunMonitor.DeleteExpiredReports(paths)); // also after each run
+        _ = RunStartupDiscoveryAsync(manifestResult.Manifests);
         _ = RefreshChildEnvironmentAsync();
         _ = EmulatorVm.RefreshAsync();
         _ = SettingsVm.CheckOnStartupAsync();
+    }
+
+    private async Task RunStartupDiscoveryAsync(IReadOnlyList<ScriptManifest> catalog)
+    {
+        try
+        {
+            var (detectedApps, detectedGames) = await Task.Run(() =>
+            {
+                var shortcuts = _appDiscovery.ScanShortcuts();
+                var apps = _appDiscovery.DiscoverApps(catalog, shortcuts);
+                var games = _gameDiscovery.DiscoverInstalledGames(catalog, shortcuts);
+                return (apps, games);
+            }).ConfigureAwait(false);
+
+            if (_disposed) return;
+
+            await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                if (_disposed) return;
+
+                var added = await ScriptsVm.AddDetectedLocalProjectsAsync(detectedApps);
+                foreach (var item in added)
+                {
+                    _logHub.LogInfo(item.Id, $"从系统快捷方式自动检测到已安装项目「{item.Name}」: {item.InstallDirectory}", "系统");
+                }
+
+                if (added.Count > 0)
+                {
+                    StatusBarText = added.Count == 1
+                        ? $"自动检测到已安装项目「{added[0].Name}」。"
+                        : $"自动检测到 {added.Count} 个已安装项目。";
+                }
+
+                ScriptsVm.UpdateDetectedGames(detectedGames);
+                if (detectedGames.Count > 0)
+                {
+                    _logHub.LogInfo("system", $"检测到本机已安装游戏进程: {string.Join("、", detectedGames.OrderBy(g => g, StringComparer.OrdinalIgnoreCase))}", "系统");
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            _logHub.LogWarning("system", $"启动扫描已安装应用与游戏时出错: {ex.Message}", "系统");
+        }
     }
 
     /// <summary>Tells the user once that OK-Manager was updated (or downgraded) since the last start.</summary>

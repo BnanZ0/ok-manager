@@ -7,12 +7,22 @@ namespace ScriptManager.App.ViewModels;
 /// <summary>A project from the catalog (scripts/*.json) shown in the "add project" picker.</summary>
 public sealed class CatalogProjectViewModel
 {
-    public CatalogProjectViewModel(ScriptManifest manifest)
+    public CatalogProjectViewModel(ScriptManifest manifest, bool isGameDetected = false, bool gameAlreadyHasApp = false)
     {
         Manifest = manifest;
+        IsGameDetected = isGameDetected;
+        GameAlreadyHasApp = gameAlreadyHasApp;
     }
 
     public ScriptManifest Manifest { get; }
+    public bool IsGameDetected { get; }
+    public bool GameAlreadyHasApp { get; }
+    public string? BadgeText => GameAlreadyHasApp
+        ? "该游戏已有项目"
+        : IsGameDetected
+            ? "已检测到游戏"
+            : null;
+    public bool HasBadge => !string.IsNullOrEmpty(BadgeText);
     public string Name => Manifest.Name;
     public Bitmap? Icon => ProjectIcons.Load(Manifest.IconPath);
     public bool HasIcon => Icon is not null;
