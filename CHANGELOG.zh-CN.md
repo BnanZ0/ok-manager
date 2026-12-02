@@ -2,6 +2,14 @@
 
 每个版本对应一个 `## vX.Y.Z (YYYY-MM-DD)` 小节。发布流程会把对应版本的小节写入 GitHub Release 说明，OK-Manager 内也会将其作为更新说明显示。
 
+## v0.1.8 (2026-12-02)
+- 新增简体中文、繁体中文与 English 界面语言，可在「设置」中切换；中文名称改为「OK脚本管家」。
+- 全新 OK 小老虎图标，应用于程序、窗口与安装包。
+- 「添加项目」窗口新增搜索。
+- 保存 Mirror酱 CDK 前会先验证，CDK 无效时给出明确提示。
+- 自动发现新增支持指向 git 源码目录的桌面/开始菜单快捷方式。
+- README 改写为面向用户的使用说明，开发者文档移至 docs/DEVELOPMENT.md。
+
 ## v0.1.7 (2026-12-02)
 - 新增 ok-script.com 全部游戏自动化项目支持（OK-NTE、OK-EndField、OK-GF2、OK-AP、OK-BD2、OK-KES、OK-Star-Resonance、OK-Onmyoji、OK-DNA），包含项目图标、Mirror酱/GitHub 下载源及 ok-script 任务集成。
 - 新增「模拟器」页与 MAA / MaaFramework 运行适配器，支持在 PC 桌面会话与多个安卓模拟器实例之间按顺序执行。

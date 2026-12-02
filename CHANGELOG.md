@@ -3,6 +3,14 @@
 Each release has a `## vX.Y.Z (YYYY-MM-DD)` section. The release workflow copies the section of the
 tagged version into the GitHub release notes, and OK-Manager shows it as the update notes.
 
+## v0.1.8 (2026-12-02)
+- Added English, Simplified Chinese and Traditional Chinese interface languages, switchable in Settings. The Chinese app name is now OK脚本管家.
+- New OK tiger icon for the app, its windows and the installer.
+- Added search to the Add Project dialog.
+- MirrorChyan CDKs are now validated before they are saved, with a clear error message when a CDK is invalid.
+- Auto-discovery now also recognizes desktop/Start Menu shortcuts that point to a git source checkout.
+- Rewrote the README as a user guide; developer documentation moved to docs/DEVELOPMENT.md.
+
 ## v0.1.7 (2026-12-02)
 - Added support for all game automation projects from ok-script.com (OK-NTE, OK-EndField, OK-GF2, OK-AP, OK-BD2, OK-KES, OK-Star-Resonance, OK-Onmyoji, OK-DNA) with project icons, MirrorChyan/GitHub sources, and ok-script task integration.
 - Added Emulator tab and MAA / MaaFramework run adapters for sequential multi-target execution across desktop sessions and Android emulator instances.
