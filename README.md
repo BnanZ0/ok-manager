@@ -1,65 +1,97 @@
-# OK-Manager
+<div align="center">
 
-基于 **C# (.NET 10, x64) + Avalonia UI 12 (MVVM / Fluent2)** 构建的 Windows 自动化脚本管理工具，支持统一安装、更新与运行各类自动化脚本（如 OK-WW、MAA、三月七小助手），并可在**主桌面**或隔离的 **Windows 子会话（Child Session）** 中执行。
+<img src="design/icon/ok-manager.svg" width="160" alt="OK脚本管家图标">
 
-## 核心特性
+# OK脚本管家（OK-Manager）
 
-- **声明式脚本配置（`scripts/*.json`）**：通过 JSON 配置脚本仓库来源（GitHub Releases 或直链）、资源匹配规则（`.zip` / `.7z` / `.exe` / `.msi`）、安装目录、启动参数、管理员权限及子会话支持情况；内置 `MAA`、`OK-WW` 与 `三月七小助手` 配置；仅 ok-script 项目（`"isOkScript": true`）可从本地 Git Clone 源码添加，`queueExecutable` / `queueArguments` 可为队列指定单独的命令行程序。
-- **安装与更新管理**：对接 GitHub Releases API 自动检测最新版本，支持带进度的流式下载、`.zip`/`.7z` 自动解压（支持防路径穿越与单层目录展平）以及 Inno Setup / NSIS / MSI 静默安装。
-- **运行报告**：运行时按设置的间隔截取项目自身窗口（无界面运行时跳过）与 `gameWindow` 指定的游戏窗口（主桌面由 OK-Manager 截取，子会话由代理在会话内截取），检测画面长时间无变化、日志长时间无输出与报错，结束后在 `logs/reports/<项目>-<时间>/report.html` 生成报告；平稳时段的截图会被精简，卡住与报错前后的截图全部保留，每个项目保留最近 20 份。
-- **执行引擎与任务队列**：支持单脚本运行与顺序队列执行，内置实时日志流与按天本地日志持久化；所有子进程均绑定 Windows Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`），停止时彻底清理整个进程树。
-- **Windows 子会话隔离运行**：
-  - 一键检测并修复 Windows 64 位、子会话功能（`WTSEnableChildSessions`）及系统服务（`TermService`、`Schedule`）。
-  - 通过独立 STA 线程承载本地回环 RDP（`ConnectToChildSession = true`），支持分辨率预设与无节流「显示/隐藏预览」。
-  - 通过轻量级子会话运行代理（`ScriptManager.Agent`）与主程序经本地命名管道通信，无需常驻 Windows 服务。
-- **纯简体中文界面与 UAC 权限**：默认以管理员权限（`requireAdministrator`）启动，支持深色 / 浅色 / 跟随系统主题切换。
+**把你的游戏日常脚本放在一起：一键安装、自动更新、排队执行。**
 
-## 项目结构
+[**下载最新版**](https://github.com/ok-oldking/ok-manager/releases/latest) · [更新日志](CHANGELOG.zh-CN.md) · [反馈问题](https://github.com/ok-oldking/ok-manager/issues)
 
-```text
-ScriptManager.sln
-├── scripts/                    # 声明式脚本清单（maa.json, okww.json, m7a.json）
-├── src/
-│   ├── ScriptManager.Core/     # 模型、配置加载、GitHub 更新、安装器、运行器与命名管道协议
-│   ├── ScriptManager.Win32/    # Job Object、WTS 子会话检测修复、回环 RDP 宿主、子会话启动器
-│   ├── ScriptManager.Agent/    # 运行在子会话内的轻量级命名管道代理
-│   └── ScriptManager.App/      # Avalonia 12 MVVM 桌面应用
-└── tests/
-    └── ScriptManager.Tests/    # xUnit 单元测试与端到端管道测试
-```
+</div>
 
-## 构建与测试
+## 它能帮你做什么
 
-环境要求：Windows 10/11 (x64)、[.NET 10 SDK](https://dotnet.microsoft.com/)。
+- **一处管理所有脚本**：不用到处找下载页，在软件里选好游戏就能安装、更新和启动。
+- **一键清日常**：把多个游戏排进队列，点一次「开始队列」，依次自动完成；今天已完成的会自动跳过。
+- **不占用你的桌面**：支持的项目可以在 Windows 子会话（相当于本机的另一个独立桌面）里运行，你可以继续用电脑做别的事。
+- **支持安卓模拟器**：自动识别 MuMu 和雷电模拟器，MAA 可以按顺序在多个模拟器实例上运行。
+- **跑得怎么样一看便知**：运行后生成带截图的报告（可在设置中开关），标出画面卡住、日志停滞和报错的地方。
 
-```powershell
-# 编译解决方案
-dotnet build ScriptManager.sln
+## 支持的游戏
 
-# 运行测试
-dotnet test ScriptManager.sln
+| | 游戏 | 项目 |
+|:-:|---|---|
+| <img src="scripts/icons/okww.png" width="40" alt=""> | 鸣潮 | [OK-WW](https://github.com/ok-oldking/ok-wuthering-waves) |
+| <img src="scripts/icons/bettergi.png" width="40" alt=""> | 原神 | [BetterGI](https://github.com/babalae/better-genshin-impact) |
+| <img src="scripts/icons/m7a.webp" width="40" alt=""> | 崩坏：星穹铁道 | [三月七小助手](https://github.com/moesnow/March7thAssistant) |
+| <img src="scripts/icons/maa.png" width="40" alt=""> | 明日方舟 | [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights) |
+| <img src="scripts/icons/ok-end-field.png" width="40" alt=""> | 明日方舟：终末地 | [OK-EndField](https://github.com/AliceJump/ok-end-field) |
+| <img src="scripts/icons/ok-nte.png" width="40" alt=""> | 异环 | [OK-NTE](https://github.com/BnanZ0/ok-nte) |
+| <img src="scripts/icons/ok-duet-night-abyss.png" width="40" alt=""> | 二重螺旋 | [OK-DNA](https://github.com/BnanZ0/ok-duet-night-abyss) |
+| <img src="scripts/icons/ok-gf2.png" width="40" alt=""> | 少女前线2：追放 | [OK-GF2](https://github.com/ok-oldking/ok-gf2) |
+| <img src="scripts/icons/ok-ap.png" width="40" alt=""> | 蓝色星原：旅谣 | [OK-AP](https://github.com/longer-sausage/ok-ap) |
+| <img src="scripts/icons/ok-bd2.png" width="40" alt=""> | 棕色尘埃2 | [OK-BD2](https://github.com/GodRaymond233/ok-bd2) |
+| <img src="scripts/icons/ok-kes.png" width="40" alt=""> | 卡厄思梦境 | [OK-KES](https://github.com/baoxin1100/ok-kes) |
+| <img src="scripts/icons/ok-star-resonance.png" width="40" alt=""> | 星痕共鸣 | [OK-Star-Resonance](https://github.com/Sanheiii/ok-star-resonance) |
+| <img src="scripts/icons/ok-onmyoji.png" width="40" alt=""> | 阴阳师 | [OK-Onmyoji](https://github.com/YunLiuZ/ok-Onmyoji) |
 
-# 运行应用（将弹出 UAC 提权确认）
-dotnet run --project src/ScriptManager.App/ScriptManager.App.csproj
-```
+除 MAA 使用模拟器外，其余项目都支持在子会话中运行。
 
-## 发布与更新
+## 下载与安装
 
-版本号统一在 `Directory.Build.props` 中维护，发布时由 git 标签覆盖。
+需要 64 位 Windows 10 或 Windows 11。
 
-1. 在 `CHANGELOG.zh-CN.md` 与 `CHANGELOG.md` 顶部新增 `## vX.Y.Z (YYYY-MM-DD)` 小节（格式与 ok-wuthering-waves 一致）。
-2. 推送标签 `vX.Y.Z`，GitHub Actions（`.github/workflows/build.yml`）会测试、打包并发布 Release：
-   - `OK-Manager-vX.Y.Z-setup.exe`：完整安装包（Inno Setup，`installer/ok-manager.iss`）
-   - `OK-Manager-vX.Y.Z-update.7z`：更新包，只含相对上一个 Release 有变化的文件（通常仅几百 KB；.NET 运行时等未变化的文件不包含在内）及完整文件清单
-   - `OK-Manager-vX.Y.Z-full.7z`：完整包（整个程序目录），更新包不够用时的后备，也可作绿色版使用
-   - `OK-Manager-vX.Y.Z-files.json`：文件清单（含 SHA-256），下一个版本据此计算更新包
-   - Release 说明由 `.github/scripts/generate_release_notes.py` 从两份更新日志中提取；标签缺少对应小节时发布会失败。
-3. 用户在「设置 → OK-Manager 更新」中检查更新，界面会显示当前版本之后所有版本的更新日志；确认后下载更新包并校验 SHA-256，再按清单核对本地其余文件的哈希。若用户跳过了更改过其他文件的版本，则自动改为下载完整包。最后替换程序文件并自动重启。已安装的项目、`state.json`、日志与下载目录不会被改动。
+1. 打开[下载页面](https://github.com/ok-oldking/ok-manager/releases/latest)，在 Assets 中下载文件名以 **`-setup.exe`** 结尾的安装包。
+2. 运行安装包，按提示完成安装。
+3. 启动软件。每次启动时 Windows 会询问是否允许以管理员身份运行，请选择「是」。
 
-.NET SDK 版本固定在 `global.json`，因此运行时只会在主动升级 SDK 的那个版本进入更新包。
+> 不想安装？下载以 `-full.7z` 结尾的文件，解压到一个普通文件夹（不要放在 Program Files 里）即可使用。`-update.7z` 和 `-files.json` 供软件自动更新使用，不需要手动下载。
 
-本地打包（需要 7-Zip 与 [Inno Setup 6](https://jrsoftware.org/isinfo.php)，或加 `-SkipSetup` 跳过安装包；`-BaseManifest` 指向上一版本的 `-files.json` 才会生成更新包）：
+## 快速上手
 
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\build-release.ps1 -Version 1.2.3 -BaseManifest .\OK-Manager-v1.2.2-files.json
-```
+1. **添加项目**：在「项目管理」页点击「+ 添加项目」，选择你的游戏。
+2. **选择来源**：选择 GitHub 或 Mirror酱（部分项目只有 GitHub），随后会自动下载并安装；已经装过的，可以选择「使用本地已有安装」。
+3. **先单独启动一次**：在项目自己的界面里完成首次设置，确认能正常运行。
+4. **加入队列**：在项目卡片上选择要执行的任务和运行位置（桌面、子会话或模拟器）。拖动卡片可以调整顺序。
+5. **开始队列**：点击「开始队列」，剩下的交给它。
+
+### 使用子会话
+
+打开「子会话」页，点击「检测环境」。如果提示环境未就绪，点击「一键修复」，通过后点击「连接子会话」。需要查看里面的画面时，点击「显示预览」。
+
+## 常见问题
+
+### GitHub 下载很慢怎么办？
+
+可以改用 [Mirror酱](https://mirrorchyan.com/) 高速下载。它需要 CDK，同一个 CDK 适用于所有支持 Mirror酱 的项目，在「设置」中填写即可，仅保存在本机。不使用 Mirror酱 时不需要 CDK。
+
+### 怎么更新？
+
+项目：在「项目管理」页点击「检查全部更新」。软件本身：在「设置」中点击「检查更新」，发现新版本后点击「更新并重启」，完成后会自动重启，已安装的项目和设置会保留。更新会停止正在运行的项目和队列。
+
+### 为什么需要管理员权限？
+
+很多游戏和脚本本身要以管理员身份运行，启动和控制它们需要同样的权限。
+
+### 项目运行失败了，去哪里看原因？
+
+在项目卡片上点击「运行报告」，或打开「运行报告」页查看最近 7 天的记录。「实时日志」页可以看到运行中的输出。
+
+### 「今日已完成」是几点刷新？
+
+默认每天 05:00（按电脑时间），可以在「设置」的「每日刷新时间」中修改。
+
+### 卸载项目会删除什么？
+
+会永久删除该项目的安装文件夹，包括里面的配置，无法恢复。如果添加的是本地 Git 仓库，则只从列表移除，不会删除文件。
+
+### 可以切换语言和主题吗？
+
+可以，在「设置」中切换简体中文、繁体中文或 English，以及深色、浅色主题。
+
+## 反馈与参与
+
+遇到问题或有建议，欢迎[提交 Issue](https://github.com/ok-oldking/ok-manager/issues)，并附上运行报告或日志截图（请先遮住账号等个人信息）。某个脚本自身的功能问题，请到上表中对应的项目页面反馈。
+
+想自行编译、参与开发或添加新项目？请看[开发者文档](docs/DEVELOPMENT.md)。
