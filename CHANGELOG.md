@@ -3,6 +3,12 @@
 Each release has a `## vX.Y.Z (YYYY-MM-DD)` section. The release workflow copies the section of the
 tagged version into the GitHub release notes, and OK-Manager shows it as the update notes.
 
+## v0.1.11 (2026-12-03)
+- Added a "Download from Netdisk" option (Baidu & Quark Netdisk links) in the Choose Source dialog, and sized the dialog to fit all options without a scrollbar.
+- Implemented online updates for "Use Existing Local Install" projects (incremental git updates for ok-script pyappify apps, and MirrorChyan/GitHub updates for other projects).
+- Added missing MirrorChyan download sources for OK-GF2, OK-KES, and OK-Onmyoji.
+- Clicking the window close button now prompts whether to minimize to the system tray or exit (default: exit), and asks for confirmation to stop running tasks before exiting.
+
 ## v0.1.10 (2026-12-03)
 - Added ZenlessZoneZero-OneDragon (`zzz-od`) support with dual-launcher fallback.
 - Added Start with Windows setting (enabled by default; never auto-starts inside a Windows Child Session).
