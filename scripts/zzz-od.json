@@ -1,0 +1,49 @@
+{
+  "id": "zzz-od",
+  "name": "绝区零一条龙（ZenlessZoneZero-OneDragon）",
+  "description": "绝区零自动化工具。点击启动打开图形界面配置账号、配队与一条龙任务，队列中自动运行一条龙并在完成后关闭游戏，支持在隔离的 Windows 子会话中后台运行。",
+  "nameI18n": {
+    "en": "ZenlessZoneZero-OneDragon (ZZZ)",
+    "zh-Hant": "絕區零一條龍（ZenlessZoneZero-OneDragon）"
+  },
+  "descriptionI18n": {
+    "en": "Zenless Zone Zero automation tool. Start opens the GUI to configure accounts, teams, and One-Dragon tasks; queue runs One-Dragon automatically and closes the game on completion. Supports Windows Child Session isolation.",
+    "zh-Hant": "絕區零自動化工具。點擊啟動開啟圖形介面設定帳號、配隊與一條龍任務，佇列中自動執行一條龍並在完成後關閉遊戲，支援在隔離的 Windows 子工作階段中背景執行。"
+  },
+  "category": "游戏自动化",
+  "icon": "icons/zzz-od.png",
+  "homepageUrl": "https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon",
+  "sources": [
+    {
+      "type": "MirrorChyan",
+      "resourceId": "ZZZ-OneDragon",
+      "channel": "stable",
+      "packageExtension": ".zip",
+      "installerType": "Archive",
+      "stripTopLevelDirectory": true
+    },
+    {
+      "type": "GitHubRelease",
+      "repo": "OneDragon-Anything/ZenlessZoneZero-OneDragon",
+      "assetPattern": "ZenlessZoneZero-OneDragon-v*-WithRuntime-Full.zip|ZenlessZoneZero-OneDragon-v*-Full-Environment.zip|ZenlessZoneZero-OneDragon-v*-WithRuntime.zip|ZenlessZoneZero-OneDragon-v*-Full.zip",
+      "includePrereleases": false,
+      "installerType": "Archive",
+      "stripTopLevelDirectory": true
+    }
+  ],
+  "installDirectory": "installed/zzz-od",
+  "executable": "OneDragon-RuntimeLauncher.exe",
+  "alternateExecutables": [
+    "OneDragon-Launcher.exe"
+  ],
+  "arguments": "",
+  "queueArguments": "--onedragon --close-game",
+  "workingDirectory": "",
+  "outputEncoding": "utf-8",
+  "gameWindow": {
+    "process": "ZenlessZoneZero.exe"
+  },
+  "requiresAdmin": true,
+  "supportsChildSession": true,
+  "defaultSessionMode": "ChildSession"
+}

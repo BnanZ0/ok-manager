@@ -53,10 +53,25 @@ public sealed class AppPaths
     public string ResolveExecutablePath(ScriptManifest manifest)
     {
         var installDir = ResolveInstallDirectory(manifest);
-        return Path.IsPathRooted(manifest.Executable)
-            ? Path.GetFullPath(manifest.Executable)
-            : Path.GetFullPath(Path.Combine(installDir, manifest.Executable));
+        var primary = ResolveRelativeOrRooted(installDir, manifest.Executable);
+        if (File.Exists(primary))
+            return primary;
+
+        foreach (var alt in manifest.AlternateExecutables)
+        {
+            if (string.IsNullOrWhiteSpace(alt)) continue;
+            var candidate = ResolveRelativeOrRooted(installDir, alt);
+            if (File.Exists(candidate))
+                return candidate;
+        }
+
+        return primary;
     }
+
+    private static string ResolveRelativeOrRooted(string baseDir, string path)
+        => Path.IsPathRooted(path)
+            ? Path.GetFullPath(path)
+            : Path.GetFullPath(Path.Combine(baseDir, path));
 
     public string ResolveWorkingDirectory(ScriptManifest manifest)
     {

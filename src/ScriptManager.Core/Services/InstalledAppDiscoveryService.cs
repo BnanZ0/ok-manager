@@ -644,7 +644,8 @@ public sealed class InstalledAppDiscoveryService
         // 2. If the shortcut runs a wrapper (e.g. cmd.exe /c ok-ww.cmd) or sets a working directory
         //    pointing to the project's install folder, check WorkingDirectory directly.
         if (!string.IsNullOrWhiteSpace(shortcut.WorkingDirectory) &&
-            (targetMatchesExe || argsMentionExe || File.Exists(Path.Combine(shortcut.WorkingDirectory, manifest.Executable))))
+            (targetMatchesExe || argsMentionExe ||
+             manifest.GetExecutableCandidates().Any(exe => File.Exists(Path.Combine(shortcut.WorkingDirectory, exe)))))
         {
             var matched = ManifestService.FindLocalInstallDirectory(manifest, shortcut.WorkingDirectory);
             if (matched is not null) return matched;
@@ -655,11 +656,15 @@ public sealed class InstalledAppDiscoveryService
 
     private static IReadOnlyList<string> GetManifestExecutableNames(ScriptManifest manifest)
     {
-        var names = new List<string>(2);
-        if (!string.IsNullOrWhiteSpace(manifest.Executable))
+        var names = new List<string>(2 + manifest.AlternateExecutables.Count);
+        foreach (var candidate in manifest.GetExecutableCandidates())
         {
-            var fileName = Path.GetFileName(manifest.Executable.Trim());
-            if (!string.IsNullOrWhiteSpace(fileName)) names.Add(fileName);
+            var fileName = Path.GetFileName(candidate.Trim());
+            if (!string.IsNullOrWhiteSpace(fileName) &&
+                !names.Contains(fileName, StringComparer.OrdinalIgnoreCase))
+            {
+                names.Add(fileName);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(manifest.QueueExecutable))

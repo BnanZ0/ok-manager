@@ -134,8 +134,12 @@ public sealed class InstallerService : IDisposable
                 if (!string.IsNullOrWhiteSpace(manifest.Source.SilentArgs) &&
                     !File.Exists(_paths.ResolveExecutablePath(manifest)))
                 {
+                    var candidateFileNames = manifest.GetExecutableCandidates()
+                        .Select(Path.GetFileName)
+                        .Where(n => !string.IsNullOrWhiteSpace(n))
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
                     var wrappedInstaller = Directory.EnumerateFiles(installDir, "*.exe", SearchOption.TopDirectoryOnly)
-                        .FirstOrDefault(f => !string.Equals(Path.GetFileName(f), Path.GetFileName(manifest.Executable), StringComparison.OrdinalIgnoreCase));
+                        .FirstOrDefault(f => !candidateFileNames.Contains(Path.GetFileName(f)));
                     if (wrappedInstaller is not null)
                     {
                         await RunHeadlessInstallerAsync(
@@ -194,7 +198,8 @@ public sealed class InstallerService : IDisposable
 
             case InstallerType.Executable:
                 if (string.IsNullOrWhiteSpace(manifest.Source.SilentArgs) &&
-                    string.Equals(Path.GetFileName(packagePath), Path.GetFileName(manifest.Executable), StringComparison.OrdinalIgnoreCase))
+                    manifest.GetExecutableCandidates().Any(exe =>
+                        string.Equals(Path.GetFileName(packagePath), Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase)))
                 {
                     Directory.CreateDirectory(installDir);
                     File.Copy(packagePath, Path.Combine(installDir, Path.GetFileName(packagePath)), overwrite: true);

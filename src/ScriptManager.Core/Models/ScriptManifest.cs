@@ -147,6 +147,29 @@ public sealed class ScriptManifest
     /// <summary>Executable path relative to InstallDirectory (or absolute).</summary>
     public string Executable { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Optional fallback executable paths relative to InstallDirectory (or absolute), checked in order
+    /// when <see cref="Executable"/> is not present on disk (for projects that ship different launcher
+    /// names across releases, such as OneDragon-RuntimeLauncher.exe vs OneDragon-Launcher.exe).
+    /// </summary>
+    public List<string> AlternateExecutables { get; set; } = new();
+
+    public IReadOnlyList<string> GetExecutableCandidates()
+    {
+        var candidates = new List<string>(1 + AlternateExecutables.Count);
+        if (!string.IsNullOrWhiteSpace(Executable))
+            candidates.Add(Executable);
+        foreach (var alt in AlternateExecutables)
+        {
+            if (!string.IsNullOrWhiteSpace(alt) &&
+                !candidates.Contains(alt, StringComparer.OrdinalIgnoreCase))
+            {
+                candidates.Add(alt);
+            }
+        }
+        return candidates;
+    }
+
     /// <summary>Default launch arguments.</summary>
     public string Arguments { get; set; } = string.Empty;
 

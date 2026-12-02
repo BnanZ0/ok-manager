@@ -165,6 +165,7 @@ public sealed class ManifestService
             copy.Source = new DownloadSource { Type = DownloadSourceType.GitCheckout };
             copy.InstallDirectory = checkout;
             copy.Executable = GitCheckoutService.ResolvePythonPath(checkout);
+            copy.AlternateExecutables.Clear();
             copy.Arguments = $"-X utf8 -u \"{profile.MainScript}\"";
             copy.WorkingDirectory = checkout;
             copy.OutputEncoding ??= "utf-8";
@@ -199,7 +200,10 @@ public sealed class ManifestService
             JsonSerializer.Serialize(manifest, JsonOptions), JsonOptions)!;
         copy.ManifestPath = manifest.ManifestPath;
         if (!string.IsNullOrWhiteSpace(manifest.QueueExecutable))
+        {
             copy.Executable = manifest.QueueExecutable;
+            copy.AlternateExecutables.Clear();
+        }
         if (manifest.QueueArguments is not null)
             copy.Arguments = manifest.QueueArguments;
         return copy;
@@ -230,15 +234,29 @@ public sealed class ManifestService
         if (string.IsNullOrWhiteSpace(selectedFolder) || !Directory.Exists(selectedFolder))
             return null;
 
-        if (File.Exists(Path.Combine(selectedFolder, manifest.Executable)))
+        var candidates = manifest.GetExecutableCandidates();
+        if (candidates.Count == 0)
+            return null;
+
+        if (ContainsAnyExecutable(selectedFolder, candidates))
             return Path.GetFullPath(selectedFolder);
 
         foreach (var sub in Directory.EnumerateDirectories(selectedFolder))
         {
-            if (File.Exists(Path.Combine(sub, manifest.Executable)))
+            if (ContainsAnyExecutable(sub, candidates))
                 return Path.GetFullPath(sub);
         }
 
         return null;
+    }
+
+    private static bool ContainsAnyExecutable(string folder, IReadOnlyList<string> candidates)
+    {
+        foreach (var candidate in candidates)
+        {
+            if (File.Exists(Path.Combine(folder, candidate)))
+                return true;
+        }
+        return false;
     }
 }

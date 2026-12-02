@@ -455,7 +455,8 @@ public partial class ScriptsViewModel : ViewModelBase
             var installDir = ManifestService.FindLocalInstallDirectory(project.Manifest, folder);
             if (installDir is null)
             {
-                SourceError = Loc.Format("Scripts_LocalExeNotFound", folder, project.Manifest.Executable, project.Name);
+                var expectedExes = string.Join(" / ", project.Manifest.GetExecutableCandidates());
+                SourceError = Loc.Format("Scripts_LocalExeNotFound", folder, expectedExes, project.Name);
                 return;
             }
 
