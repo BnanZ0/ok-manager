@@ -281,14 +281,26 @@
                                     Command="{Binding CloseAddProjectCommand}" />
                         </Grid>
 
+                        <TextBox DockPanel.Dock="Top"
+                                 IsVisible="{Binding HasAvailableProjects}"
+                                 Text="{Binding AddProjectSearchText}"
+                                 PlaceholderText="{Binding [Scripts_SearchProjectsPlaceholder], Source={x:Static loc:Loc.Instance}}"
+                                 Margin="0,0,0,10" />
+
                         <TextBlock DockPanel.Dock="Top"
                                    IsVisible="{Binding HasNoAvailableProjects}"
                                    Text="{Binding [Scripts_AllProjectsAdded], Source={x:Static loc:Loc.Instance}}"
                                    Classes="muted"
                                    Margin="0,12" />
 
+                        <TextBlock DockPanel.Dock="Top"
+                                   IsVisible="{Binding HasNoMatchingProjects}"
+                                   Text="{Binding [Scripts_NoMatchingProjects], Source={x:Static loc:Loc.Instance}}"
+                                   Classes="muted"
+                                   Margin="0,12" />
+
                         <ScrollViewer Padding="0,0,14,0">
-                            <ItemsControl ItemsSource="{Binding AvailableProjects}">
+                            <ItemsControl ItemsSource="{Binding FilteredAvailableProjects}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:CatalogProjectViewModel">
                                         <Border Classes="card" Margin="0,0,0,8">

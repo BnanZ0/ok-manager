@@ -31,4 +31,30 @@ public sealed class CatalogProjectViewModel
     public string SourceSummary => Loc.Format("Scripts_CatalogSourcesPrefix", string.Join(" / ",
         Manifest.GetDownloadSources().Select(s => SourceOptionViewModel.ShortName(s.Type)).Append(Loc.Get("Scripts_CatalogLocalInstall"))
             .Concat(Manifest.IsOkScript ? new[] { Loc.Get("Source_Short_GitCheckout") } : Array.Empty<string>())));
+
+    public bool MatchesSearch(string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return true;
+
+        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (terms.Length == 0)
+            return true;
+
+        foreach (var term in terms)
+        {
+            var matched =
+                Manifest.Id.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                Manifest.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                Manifest.Description.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                SourceSummary.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                (Manifest.NameI18n?.Values.Any(v => v.Contains(term, StringComparison.OrdinalIgnoreCase)) ?? false) ||
+                (Manifest.DescriptionI18n?.Values.Any(v => v.Contains(term, StringComparison.OrdinalIgnoreCase)) ?? false);
+
+            if (!matched)
+                return false;
+        }
+
+        return true;
+    }
 }

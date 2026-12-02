@@ -65,6 +65,8 @@ internal static partial class Translations
         ["Scripts_UninstallTooltip"] = "删除已安装的文件并从列表中移除",
         ["Scripts_AddDialogTitle"] = "添加项目",
         ["Scripts_AddDialogSubtitle"] = "选择要添加到列表的项目",
+        ["Scripts_SearchProjectsPlaceholder"] = "搜索项目名称或简介...",
+        ["Scripts_NoMatchingProjects"] = "没有找到匹配的项目。",
         ["Scripts_AllProjectsAdded"] = "所有可用项目都已添加。",
         ["Scripts_ChooseSourceTitle"] = "选择来源",
         ["Scripts_ChooseSourceSubtitle"] = "{0} 从哪里获取？选择下载来源后会立即开始下载安装。",

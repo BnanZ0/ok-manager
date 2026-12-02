@@ -38,6 +38,14 @@ public partial class ScriptsViewModel : ViewModelBase
     /// <summary>Catalog projects (from scripts/*.json) that can still be added.</summary>
     public ObservableCollection<CatalogProjectViewModel> AvailableProjects { get; } = new();
 
+    /// <summary>Subset of <see cref="AvailableProjects"/> matching <see cref="AddProjectSearchText"/>.</summary>
+    public ObservableCollection<CatalogProjectViewModel> FilteredAvailableProjects { get; } = new();
+
+    [ObservableProperty]
+    private string _addProjectSearchText = string.Empty;
+
+    partial void OnAddProjectSearchTextChanged(string value) => ApplyAvailableProjectFilter();
+
     public ObservableCollection<string> LoadWarnings { get; } = new();
 
     [ObservableProperty]
@@ -48,6 +56,7 @@ public partial class ScriptsViewModel : ViewModelBase
     public bool HasNoProjects => !IsLoading && Scripts.Count == 0;
     public bool HasAvailableProjects => AvailableProjects.Count > 0;
     public bool HasNoAvailableProjects => AvailableProjects.Count == 0;
+    public bool HasNoMatchingProjects => AvailableProjects.Count > 0 && FilteredAvailableProjects.Count == 0;
 
     [ObservableProperty]
     private bool _isAddProjectOpen;
@@ -303,6 +312,20 @@ public partial class ScriptsViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasNoProjects));
         OnPropertyChanged(nameof(HasAvailableProjects));
         OnPropertyChanged(nameof(HasNoAvailableProjects));
+        ApplyAvailableProjectFilter();
+    }
+
+    private void ApplyAvailableProjectFilter()
+    {
+        FilteredAvailableProjects.Clear();
+        foreach (var project in AvailableProjects)
+        {
+            if (project.MatchesSearch(AddProjectSearchText))
+            {
+                FilteredAvailableProjects.Add(project);
+            }
+        }
+        OnPropertyChanged(nameof(HasNoMatchingProjects));
     }
 
     private void UpdateBanner(int warningCount = 0)
@@ -335,6 +358,7 @@ public partial class ScriptsViewModel : ViewModelBase
         SelectedProject = null;
         SourceOptions.Clear();
         SourceError = string.Empty;
+        AddProjectSearchText = string.Empty;
         _pendingSource = null;
         _cdkPromptManifest = null;
         _cdkPromptAddsProject = false;
