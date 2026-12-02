@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScriptManager.App.Services;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
 
@@ -15,19 +16,18 @@ public sealed record ThemeOption(string Key, string Label)
     public override string ToString() => Label;
 }
 
-/// <summary>Global settings page: theme, the MirrorChyan CDK shared by all projects, and OK-Manager updates.</summary>
+public sealed record LanguageOption(string Key, string Label)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>Global settings page: language, theme, the MirrorChyan CDK shared by all projects, and app updates.</summary>
 public partial class SettingsViewModel : ViewModelBase
 {
-    public static readonly IReadOnlyList<ThemeOption> ThemeOptions = new[]
-    {
-        new ThemeOption("Default", "跟随系统"),
-        new ThemeOption("Dark", "深色"),
-        new ThemeOption("Light", "浅色")
-    };
-
     private readonly StateStoreService _stateStore;
     private readonly AppState _appState;
     private readonly AppUpdateService _updateService;
+    private bool _isRefreshingLocale;
 
     public SettingsViewModel(StateStoreService stateStore, AppState appState, AppUpdateService updateService)
     {
@@ -36,15 +36,60 @@ public partial class SettingsViewModel : ViewModelBase
         _updateService = updateService;
         _autoCheckAppUpdate = appState.AutoCheckAppUpdate;
         _runReportEnabled = appState.RunReportEnabled;
-        _selectedReportInterval = Closest(ReportIntervals, appState.RunReportIntervalSeconds);
-        _selectedStuckMinutes = Closest(StuckMinuteOptions, appState.RunReportStuckMinutes);
+
+        _languages = BuildLanguageOptions();
+        _themes = BuildThemeOptions();
+        _reportIntervals = BuildReportIntervals();
+        _stuckMinuteOptions = BuildStuckMinuteOptions();
+
+        _selectedLanguage = FindLanguage(_languages, appState.LanguagePreference);
+        _selectedTheme = FindTheme(_themes, appState.ThemePreference);
+        _selectedReportInterval = Closest(_reportIntervals, appState.RunReportIntervalSeconds);
+        _selectedStuckMinutes = Closest(_stuckMinuteOptions, appState.RunReportStuckMinutes);
         _selectedDailyResetHour = Closest(DailyResetHourOptions, DailyResetSchedule.NormalizeResetHour(appState.DailyResetHour));
-        _selectedTheme = ThemeOptions.FirstOrDefault(t => t.Key == appState.ThemePreference) ?? ThemeOptions[0];
+
         ApplyTheme(_selectedTheme.Key);
         Reload();
     }
 
-    public IReadOnlyList<ThemeOption> Themes => ThemeOptions;
+    private static IReadOnlyList<LanguageOption> BuildLanguageOptions() => new[]
+    {
+        new LanguageOption(AppLanguageHelper.SystemPreference, Loc.Get("Settings_LangSystem")),
+        new LanguageOption(AppLanguageHelper.ZhHansCode, "简体中文"),
+        new LanguageOption(AppLanguageHelper.ZhHantCode, "繁體中文"),
+        new LanguageOption(AppLanguageHelper.EnCode, "English")
+    };
+
+    private static IReadOnlyList<ThemeOption> BuildThemeOptions() => new[]
+    {
+        new ThemeOption("Default", Loc.Get("Settings_ThemeSystem")),
+        new ThemeOption("Dark", Loc.Get("Settings_ThemeDark")),
+        new ThemeOption("Light", Loc.Get("Settings_ThemeLight"))
+    };
+
+    private static IReadOnlyList<NumberOption> BuildReportIntervals() => new[] { 5, 10, 15, 30, 60 }
+        .Select(s => new NumberOption(s, Loc.Format("Settings_EveryNSeconds", s))).ToArray();
+
+    private static IReadOnlyList<NumberOption> BuildStuckMinuteOptions() => new[] { 2, 3, 5, 10, 15, 30 }
+        .Select(m => new NumberOption(m, Loc.Format("Settings_NMinutes", m))).ToArray();
+
+    private static LanguageOption FindLanguage(IReadOnlyList<LanguageOption> options, string? key)
+    {
+        var normalized = AppLanguageHelper.NormalizePreference(key);
+        return options.FirstOrDefault(l => string.Equals(l.Key, normalized, StringComparison.OrdinalIgnoreCase)) ?? options[0];
+    }
+
+    private static ThemeOption FindTheme(IReadOnlyList<ThemeOption> options, string? key)
+        => options.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase)) ?? options[0];
+
+    [ObservableProperty]
+    private IReadOnlyList<LanguageOption> _languages;
+
+    [ObservableProperty]
+    private LanguageOption _selectedLanguage;
+
+    [ObservableProperty]
+    private IReadOnlyList<ThemeOption> _themes;
 
     [ObservableProperty]
     private ThemeOption _selectedTheme;
@@ -65,25 +110,79 @@ public partial class SettingsViewModel : ViewModelBase
     {
         CdkInput = _appState.MirrorChyanCdk ?? string.Empty;
         HasCdk = !string.IsNullOrWhiteSpace(_appState.MirrorChyanCdk);
-        CdkStatus = HasCdk ? "已设置 CDK。" : "尚未设置 CDK。";
+        CdkStatus = HasCdk ? Loc.Get("Settings_CdkSet") : Loc.Get("Settings_CdkNotSet");
+    }
+
+    /// <summary>Refreshes localized dropdown labels and computed strings when the active language changes.</summary>
+    public void RefreshLocalization()
+    {
+        _isRefreshingLocale = true;
+        try
+        {
+            var langKey = _appState.LanguagePreference;
+            var themeKey = _appState.ThemePreference;
+            var intervalVal = _appState.RunReportIntervalSeconds;
+            var stuckVal = _appState.RunReportStuckMinutes;
+
+            Languages = BuildLanguageOptions();
+            SelectedLanguage = FindLanguage(Languages, langKey);
+
+            Themes = BuildThemeOptions();
+            SelectedTheme = FindTheme(Themes, themeKey);
+
+            ReportIntervals = BuildReportIntervals();
+            SelectedReportInterval = Closest(ReportIntervals, intervalVal);
+
+            StuckMinuteOptions = BuildStuckMinuteOptions();
+            SelectedStuckMinutes = Closest(StuckMinuteOptions, stuckVal);
+
+            CdkStatus = HasCdk ? Loc.Get("Settings_CdkSet") : Loc.Get("Settings_CdkNotSet");
+            OnPropertyChanged(nameof(CurrentVersionText));
+            OnPropertyChanged(nameof(UpdateTitle));
+            OnPropertyChanged(nameof(UpdateNotes));
+        }
+        finally
+        {
+            _isRefreshingLocale = false;
+        }
     }
 
     /// <summary>Syncs all settings from <see cref="AppState"/> after async startup load.</summary>
     public void ApplyLoadedState()
     {
-        AutoCheckAppUpdate = _appState.AutoCheckAppUpdate;
-        RunReportEnabled = _appState.RunReportEnabled;
-        SelectedReportInterval = Closest(ReportIntervals, _appState.RunReportIntervalSeconds);
-        SelectedStuckMinutes = Closest(StuckMinuteOptions, _appState.RunReportStuckMinutes);
-        SelectedDailyResetHour = Closest(DailyResetHourOptions, DailyResetSchedule.NormalizeResetHour(_appState.DailyResetHour));
-        SelectedTheme = ThemeOptions.FirstOrDefault(t => t.Key == _appState.ThemePreference) ?? ThemeOptions[0];
-        ApplyTheme(SelectedTheme.Key);
+        _isRefreshingLocale = true;
+        try
+        {
+            AutoCheckAppUpdate = _appState.AutoCheckAppUpdate;
+            RunReportEnabled = _appState.RunReportEnabled;
+            SelectedDailyResetHour = Closest(DailyResetHourOptions, DailyResetSchedule.NormalizeResetHour(_appState.DailyResetHour));
+            Loc.SetLanguage(_appState.LanguagePreference);
+            ApplyTheme(_appState.ThemePreference);
+        }
+        finally
+        {
+            _isRefreshingLocale = false;
+        }
+
+        RefreshLocalization();
         Reload();
+    }
+
+    async partial void OnSelectedLanguageChanged(LanguageOption value)
+    {
+        if (value is null || _isRefreshingLocale) return;
+        var changed = !string.Equals(_appState.LanguagePreference, value.Key, StringComparison.OrdinalIgnoreCase);
+        _appState.LanguagePreference = value.Key;
+        Loc.SetLanguage(value.Key);
+        if (changed)
+        {
+            await _stateStore.SaveAsync(_appState);
+        }
     }
 
     async partial void OnSelectedThemeChanged(ThemeOption value)
     {
-        if (value is null) return;
+        if (value is null || _isRefreshingLocale) return;
         ApplyTheme(value.Key);
         if (_appState.ThemePreference == value.Key) return;
         _appState.ThemePreference = value.Key;
@@ -98,7 +197,7 @@ public partial class SettingsViewModel : ViewModelBase
         _appState.MirrorChyanCdk = CdkInput.Trim();
         await _stateStore.SaveAsync(_appState);
         HasCdk = true;
-        CdkStatus = "CDK 已保存。";
+        CdkStatus = Loc.Get("Settings_CdkSaved");
     }
 
     [RelayCommand(CanExecute = nameof(HasCdk))]
@@ -108,7 +207,7 @@ public partial class SettingsViewModel : ViewModelBase
         await _stateStore.SaveAsync(_appState);
         CdkInput = string.Empty;
         HasCdk = false;
-        CdkStatus = "CDK 已清除。";
+        CdkStatus = Loc.Get("Settings_CdkCleared");
     }
 
     [RelayCommand]
@@ -117,7 +216,7 @@ public partial class SettingsViewModel : ViewModelBase
         Process.Start(new ProcessStartInfo("https://mirrorchyan.com") { UseShellExecute = true });
     }
 
-    // ---------------------------------------------------------------- OK-Manager updates
+    // ---------------------------------------------------------------- App updates
 
     /// <summary>Asks the user to confirm (title, message, confirm button). Set by the view.</summary>
     public Func<string, string, string, Task<bool>>? ConfirmHandler { get; set; }
@@ -128,7 +227,7 @@ public partial class SettingsViewModel : ViewModelBase
     /// <summary>Raised when a newer version is found (also by the startup check).</summary>
     public event Action<AppUpdateInfo>? UpdateFound;
 
-    public string CurrentVersionText => $"当前版本 v{AppUpdateService.CurrentVersion}";
+    public string CurrentVersionText => Loc.Format("Settings_CurrentVersion", AppUpdateService.CurrentVersion);
 
     [ObservableProperty]
     private bool _autoCheckAppUpdate;
@@ -160,7 +259,7 @@ public partial class SettingsViewModel : ViewModelBase
     public bool HasUpdate => AvailableUpdate is not null;
 
     public string UpdateTitle => AvailableUpdate is { } u
-        ? $"新版本 {u.TagName}" + (u.PublishedAt is { } d ? $"（{d.ToLocalTime():yyyy-MM-dd}）" : string.Empty)
+        ? Loc.Format("Settings_NewVersionFmt", u.TagName) + (u.PublishedAt is { } d ? $" ({d.ToLocalTime():yyyy-MM-dd})" : string.Empty)
         : string.Empty;
 
     /// <summary>The changelog sections of the new versions, as plain text.</summary>
@@ -173,11 +272,11 @@ public partial class SettingsViewModel : ViewModelBase
         public override string ToString() => Label;
     }
 
-    public IReadOnlyList<NumberOption> ReportIntervals { get; } = new[] { 5, 10, 15, 30, 60 }
-        .Select(s => new NumberOption(s, $"每 {s} 秒")).ToArray();
+    [ObservableProperty]
+    private IReadOnlyList<NumberOption> _reportIntervals;
 
-    public IReadOnlyList<NumberOption> StuckMinuteOptions { get; } = new[] { 2, 3, 5, 10, 15, 30 }
-        .Select(m => new NumberOption(m, $"{m} 分钟")).ToArray();
+    [ObservableProperty]
+    private IReadOnlyList<NumberOption> _stuckMinuteOptions;
 
     public IReadOnlyList<NumberOption> DailyResetHourOptions { get; } = Enumerable.Range(0, 24)
         .Select(h => new NumberOption(h, $"{h:D2}:00")).ToArray();
@@ -202,28 +301,28 @@ public partial class SettingsViewModel : ViewModelBase
 
     async partial void OnRunReportEnabledChanged(bool value)
     {
-        if (_appState.RunReportEnabled == value) return;
+        if (_isRefreshingLocale || _appState.RunReportEnabled == value) return;
         _appState.RunReportEnabled = value;
         await _stateStore.SaveAsync(_appState);
     }
 
     async partial void OnSelectedReportIntervalChanged(NumberOption value)
     {
-        if (value is null || _appState.RunReportIntervalSeconds == value.Value) return;
+        if (value is null || _isRefreshingLocale || _appState.RunReportIntervalSeconds == value.Value) return;
         _appState.RunReportIntervalSeconds = value.Value;
         await _stateStore.SaveAsync(_appState);
     }
 
     async partial void OnSelectedStuckMinutesChanged(NumberOption value)
     {
-        if (value is null || _appState.RunReportStuckMinutes == value.Value) return;
+        if (value is null || _isRefreshingLocale || _appState.RunReportStuckMinutes == value.Value) return;
         _appState.RunReportStuckMinutes = value.Value;
         await _stateStore.SaveAsync(_appState);
     }
 
     async partial void OnSelectedDailyResetHourChanged(NumberOption value)
     {
-        if (value is null || _appState.DailyResetHour == value.Value) return;
+        if (value is null || _isRefreshingLocale || _appState.DailyResetHour == value.Value) return;
         _appState.DailyResetHour = value.Value;
         await _stateStore.SaveAsync(_appState);
         DailyResetHourChanged?.Invoke(value.Value);
@@ -231,7 +330,7 @@ public partial class SettingsViewModel : ViewModelBase
 
     async partial void OnAutoCheckAppUpdateChanged(bool value)
     {
-        if (_appState.AutoCheckAppUpdate == value) return;
+        if (_isRefreshingLocale || _appState.AutoCheckAppUpdate == value) return;
         _appState.AutoCheckAppUpdate = value;
         await _stateStore.SaveAsync(_appState);
     }
@@ -251,27 +350,27 @@ public partial class SettingsViewModel : ViewModelBase
     private async Task CheckAsync(bool silent)
     {
         IsCheckingUpdate = true;
-        if (!silent) UpdateStatus = "正在检查更新...";
+        if (!silent) UpdateStatus = Loc.Get("Settings_CheckingUpdate");
         try
         {
             var update = await _updateService.CheckForUpdateAsync();
             AvailableUpdate = update;
             if (update is null)
             {
-                if (!silent) UpdateStatus = "已是最新版本。";
+                if (!silent) UpdateStatus = Loc.Get("Settings_UpToDate");
             }
             else
             {
-                var sourcePart = string.IsNullOrWhiteSpace(update.SourceLabel) ? string.Empty : $"{update.SourceLabel}，";
+                var sourcePart = string.IsNullOrWhiteSpace(update.SourceLabel) ? string.Empty : $"{update.SourceLabel}, ";
                 UpdateStatus = !update.CanApply
-                    ? "该版本没有更新包，请前往发布页下载完整安装包。"
-                    : $"发现新版本 {update.TagName}（{sourcePart}更新包 {FormatSize(update.DownloadSize)}）。";
+                    ? Loc.Get("Settings_NoUpdatePackage")
+                    : Loc.Format("Settings_UpdateFoundFmt", update.TagName, sourcePart, FormatSize(update.DownloadSize));
                 UpdateFound?.Invoke(update);
             }
         }
         catch (Exception ex)
         {
-            if (!silent) UpdateStatus = $"检查更新失败: {ex.Message}";
+            if (!silent) UpdateStatus = Loc.Format("Settings_CheckUpdateFailed", ex.Message);
         }
         finally
         {
@@ -290,9 +389,9 @@ public partial class SettingsViewModel : ViewModelBase
         if (AvailableUpdate is not { } update) return;
 
         var message = IsWorkInProgress?.Invoke() == true
-            ? $"更新到 {update.TagName} 后 OK-Manager 会自动重启，正在运行的项目和队列将被停止。是否继续？"
-            : $"更新到 {update.TagName} 后 OK-Manager 会自动重启。是否继续？";
-        if (ConfirmHandler is not null && !await ConfirmHandler("更新 OK-Manager", message, "更新并重启"))
+            ? Loc.Format("Settings_ConfirmUpdateBusy", update.TagName)
+            : Loc.Format("Settings_ConfirmUpdateIdle", update.TagName);
+        if (ConfirmHandler is not null && !await ConfirmHandler(Loc.Get("Settings_ConfirmUpdateTitle"), message, Loc.Get("Settings_UpdateAndRestart")))
             return;
 
         IsUpdating = true;
@@ -308,17 +407,17 @@ public partial class SettingsViewModel : ViewModelBase
             });
             var payload = await _updateService.DownloadAsync(update, AppContext.BaseDirectory, progress);
 
-            UpdateStatus = "正在替换文件...";
+            UpdateStatus = Loc.Get("Settings_ReplacingFiles");
             UpdateProgress = 96;
             await Task.Run(() => AppUpdateService.ApplyUpdate(payload, AppContext.BaseDirectory));
 
             UpdateProgress = 100;
-            UpdateStatus = "更新完成，正在重启...";
+            UpdateStatus = Loc.Get("Settings_UpdateRestarting");
             await Dispatcher.UIThread.InvokeAsync(AppRestart.RestartApp);
         }
         catch (Exception ex)
         {
-            UpdateStatus = $"更新失败: {ex.Message}";
+            UpdateStatus = Loc.Format("Settings_UpdateFailed", ex.Message);
             IsUpdating = false;
         }
     }
@@ -333,7 +432,7 @@ public partial class SettingsViewModel : ViewModelBase
     /// <summary>Changelog markdown to plain text: "## v1.2.3 (date)" headings and "- " bullets.</summary>
     public static string FormatNotes(string markdown)
     {
-        if (string.IsNullOrWhiteSpace(markdown)) return "（此版本没有更新说明）";
+        if (string.IsNullOrWhiteSpace(markdown)) return Loc.Get("Settings_NoReleaseNotes");
         var lines = markdown.Replace("\r\n", "\n").Split('\n').Select(line =>
         {
             var t = line.TrimEnd();

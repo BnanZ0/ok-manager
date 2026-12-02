@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:ScriptManager.App.ViewModels"
+        xmlns:loc="using:ScriptManager.Core.Localization"
         x:Class="ScriptManager.App.Views.InstallProgressWindow"
         x:DataType="vm:InstallDialogViewModel"
         Title="{Binding Title}"
@@ -33,11 +34,11 @@
         </Border>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Content="取消"
+            <Button Content="{Binding [Common_Cancel], Source={x:Static loc:Loc.Instance}}"
                     IsVisible="{Binding IsRunning}"
                     IsEnabled="{Binding CanCancel}"
                     Command="{Binding CancelCommand}" />
-            <Button Content="关闭"
+            <Button Content="{Binding [Common_Close], Source={x:Static loc:Loc.Instance}}"
                     Classes="accent"
                     IsVisible="{Binding HasError}"
                     Command="{Binding CloseCommand}" />

@@ -2,6 +2,14 @@
   "id": "ok-gf2",
   "name": "OK-GF2（少女前线2：追放自动化）",
   "description": "少女前线2：追放 PC 版后台一键收菜自动化工具，支持在隔离的 Windows 子会话中后台运行。",
+  "nameI18n": {
+    "en": "OK-GF2 (Girls' Frontline 2: Exilium)",
+    "zh-Hant": "OK-GF2（少女前線2：追放自動化）"
+  },
+  "descriptionI18n": {
+    "en": "One-click daily automation tool for Girls' Frontline 2: Exilium PC. Supports Windows Child Session isolation.",
+    "zh-Hant": "少女前線2：追放 PC 版背景一鍵收菜自動化工具，支援在隔離的 Windows 子工作階段中背景執行。"
+  },
   "category": "游戏自动化",
   "icon": "icons/ok-gf2.png",
   "homepageUrl": "https://github.com/ok-oldking/ok-gf2",
@@ -20,7 +28,9 @@
   "workingDirectory": "",
   "outputEncoding": "utf-8",
   "isOkScript": true,
-  "gameWindow": { "process": "GF2_Exilium.exe" },
+  "gameWindow": {
+    "process": "GF2_Exilium.exe"
+  },
   "requiresAdmin": true,
   "supportsChildSession": true,
   "defaultSessionMode": "ChildSession"

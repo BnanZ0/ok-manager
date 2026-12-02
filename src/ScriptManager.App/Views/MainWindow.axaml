@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:ScriptManager.App.ViewModels"
+        xmlns:loc="using:ScriptManager.Core.Localization"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="1120" d:DesignHeight="720"
@@ -25,8 +26,8 @@
             <DockPanel LastChildFill="True">
                 <!-- 标题区 -->
                 <StackPanel DockPanel.Dock="Top" Margin="6,0,6,20" Spacing="4">
-                    <TextBlock Text="OK-Manager" FontSize="20" FontWeight="Bold" />
-                    <TextBlock Text="脚本管理与子会话隔离" Classes="muted" />
+                    <TextBlock Text="{Binding [App_Name], Source={x:Static loc:Loc.Instance}}" FontSize="20" FontWeight="Bold" />
+                    <TextBlock Text="{Binding [App_Subtitle], Source={x:Static loc:Loc.Instance}}" Classes="muted" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding SettingsVm.CurrentVersionText}" Classes="muted" FontSize="11" />
                 </StackPanel>
 
@@ -35,7 +36,7 @@
                     <Separator />
                     <Border Classes="badge" Padding="10,6">
                         <StackPanel Spacing="2">
-                            <TextBlock Text="子会话状态" Classes="muted" />
+                            <TextBlock Text="{Binding [Nav_ChildSessionStatus], Source={x:Static loc:Loc.Instance}}" Classes="muted" />
                             <TextBlock Text="{Binding ChildSessionVm.ConnectionStatusText}" FontWeight="SemiBold" FontSize="12" />
                         </StackPanel>
                     </Border>
@@ -48,7 +49,7 @@
                             Command="{Binding SelectScriptsCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <TextBlock Text="&#x25A6;" FontSize="14" VerticalAlignment="Center" />
-                            <TextBlock Text="项目管理" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding [Nav_Scripts], Source={x:Static loc:Loc.Instance}}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
 
@@ -57,7 +58,7 @@
                             Command="{Binding SelectReportsCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <TextBlock Text="&#x25A4;" FontSize="14" VerticalAlignment="Center" />
-                            <TextBlock Text="运行报告" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding [Nav_Reports], Source={x:Static loc:Loc.Instance}}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
 
@@ -66,7 +67,7 @@
                             Command="{Binding SelectLogsCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <TextBlock Text="&#x2261;" FontSize="15" VerticalAlignment="Center" />
-                            <TextBlock Text="实时日志" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding [Nav_Logs], Source={x:Static loc:Loc.Instance}}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
 
@@ -75,7 +76,7 @@
                             Command="{Binding SelectChildSessionCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <TextBlock Text="&#x29C9;" FontSize="14" VerticalAlignment="Center" />
-                            <TextBlock Text="子会话" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding [Nav_ChildSession], Source={x:Static loc:Loc.Instance}}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
 
@@ -84,7 +85,7 @@
                             Command="{Binding SelectEmulatorCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <TextBlock Text="&#x25A3;" FontSize="14" VerticalAlignment="Center" />
-                            <TextBlock Text="模拟器" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding [Nav_Emulator], Source={x:Static loc:Loc.Instance}}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
 
@@ -93,12 +94,12 @@
                             Command="{Binding SelectSettingsCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <TextBlock Text="&#x2699;" FontSize="14" VerticalAlignment="Center" />
-                            <TextBlock Text="设置" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding [Nav_Settings], Source={x:Static loc:Loc.Instance}}" VerticalAlignment="Center" />
                             <Border Classes="badge"
                                     Padding="6,1"
                                     VerticalAlignment="Center"
                                     IsVisible="{Binding SettingsVm.HasUpdate}">
-                                <TextBlock Text="有新版本" FontSize="11"
+                                <TextBlock Text="{Binding [Nav_NewVersionBadge], Source={x:Static loc:Loc.Instance}}" FontSize="11"
                                            Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                             </Border>
                         </StackPanel>

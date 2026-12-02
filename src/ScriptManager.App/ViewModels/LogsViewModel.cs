@@ -2,49 +2,45 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
 
 namespace ScriptManager.App.ViewModels;
 
+public sealed record LogFilterOption(string Key, string Label, LogLevelKind? Level = null)
+{
+    public override string ToString() => Label;
+}
+
 public partial class LogsViewModel : ViewModelBase
 {
-    public const string AllFilterLabel = "全部";
+    public const string AllFilterKey = "__all__";
 
     private readonly AppPaths _paths;
     private readonly List<LogEntry> _allEntries = new();
     private const int MaxBufferedEntries = 4000;
-
-    private static readonly Dictionary<string, LogLevelKind> LevelMap = new()
-    {
-        ["信息"] = LogLevelKind.Info,
-        ["标准输出"] = LogLevelKind.StdOut,
-        ["标准错误"] = LogLevelKind.StdErr,
-        ["警告"] = LogLevelKind.Warning,
-        ["错误"] = LogLevelKind.Error
-    };
+    private bool _isRefreshingLocale;
 
     public LogsViewModel(AppPaths paths)
     {
         _paths = paths;
-        AvailableScriptFilters.Add(AllFilterLabel);
-        AvailableLevelFilters.Add(AllFilterLabel);
-        AvailableLevelFilters.Add("信息");
-        AvailableLevelFilters.Add("标准输出");
-        AvailableLevelFilters.Add("标准错误");
-        AvailableLevelFilters.Add("警告");
-        AvailableLevelFilters.Add("错误");
+        AvailableScriptFilters.Add(new LogFilterOption(AllFilterKey, Loc.Get("Logs_FilterAll")));
+        _selectedScriptFilter = AvailableScriptFilters[0];
+
+        BuildLevelFilters();
+        _selectedLevelFilter = AvailableLevelFilters[0];
     }
 
-    public ObservableCollection<string> AvailableScriptFilters { get; } = new();
-    public ObservableCollection<string> AvailableLevelFilters { get; } = new();
+    public ObservableCollection<LogFilterOption> AvailableScriptFilters { get; } = new();
+    public ObservableCollection<LogFilterOption> AvailableLevelFilters { get; } = new();
     public ObservableCollection<LogEntry> FilteredEntries { get; } = new();
 
     [ObservableProperty]
-    private string _selectedScriptFilter = AllFilterLabel;
+    private LogFilterOption _selectedScriptFilter;
 
     [ObservableProperty]
-    private string _selectedLevelFilter = AllFilterLabel;
+    private LogFilterOption _selectedLevelFilter;
 
     [ObservableProperty]
     private string _searchText = string.Empty;
@@ -52,16 +48,60 @@ public partial class LogsViewModel : ViewModelBase
     [ObservableProperty]
     private bool _autoScroll = true;
 
-    partial void OnSelectedScriptFilterChanged(string value) => RebuildFilter();
-    partial void OnSelectedLevelFilterChanged(string value) => RebuildFilter();
+    partial void OnSelectedScriptFilterChanged(LogFilterOption value)
+    {
+        if (!_isRefreshingLocale) RebuildFilter();
+    }
+
+    partial void OnSelectedLevelFilterChanged(LogFilterOption value)
+    {
+        if (!_isRefreshingLocale) RebuildFilter();
+    }
+
     partial void OnSearchTextChanged(string value) => RebuildFilter();
+
+    private void BuildLevelFilters()
+    {
+        AvailableLevelFilters.Clear();
+        AvailableLevelFilters.Add(new LogFilterOption(AllFilterKey, Loc.Get("Logs_FilterAll")));
+        AvailableLevelFilters.Add(new LogFilterOption("Info", Loc.Get("Logs_LevelInfo"), LogLevelKind.Info));
+        AvailableLevelFilters.Add(new LogFilterOption("StdOut", Loc.Get("Logs_LevelStdOut"), LogLevelKind.StdOut));
+        AvailableLevelFilters.Add(new LogFilterOption("StdErr", Loc.Get("Logs_LevelStdErr"), LogLevelKind.StdErr));
+        AvailableLevelFilters.Add(new LogFilterOption("Warning", Loc.Get("Logs_LevelWarning"), LogLevelKind.Warning));
+        AvailableLevelFilters.Add(new LogFilterOption("Error", Loc.Get("Logs_LevelError"), LogLevelKind.Error));
+    }
+
+    public void RefreshLocalization()
+    {
+        _isRefreshingLocale = true;
+        try
+        {
+            var scriptKey = SelectedScriptFilter?.Key ?? AllFilterKey;
+            var levelKey = SelectedLevelFilter?.Key ?? AllFilterKey;
+
+            if (AvailableScriptFilters.Count > 0 && AvailableScriptFilters[0].Key == AllFilterKey)
+            {
+                AvailableScriptFilters[0] = new LogFilterOption(AllFilterKey, Loc.Get("Logs_FilterAll"));
+            }
+            SelectedScriptFilter = AvailableScriptFilters.FirstOrDefault(x => string.Equals(x.Key, scriptKey, StringComparison.OrdinalIgnoreCase))
+                ?? AvailableScriptFilters[0];
+
+            BuildLevelFilters();
+            SelectedLevelFilter = AvailableLevelFilters.FirstOrDefault(x => string.Equals(x.Key, levelKey, StringComparison.OrdinalIgnoreCase))
+                ?? AvailableLevelFilters[0];
+        }
+        finally
+        {
+            _isRefreshingLocale = false;
+        }
+    }
 
     public void EnsureScriptFilter(string scriptId)
     {
         if (!string.IsNullOrWhiteSpace(scriptId) &&
-            !AvailableScriptFilters.Contains(scriptId, StringComparer.OrdinalIgnoreCase))
+            !AvailableScriptFilters.Any(x => string.Equals(x.Key, scriptId, StringComparison.OrdinalIgnoreCase)))
         {
-            AvailableScriptFilters.Add(scriptId);
+            AvailableScriptFilters.Add(new LogFilterOption(scriptId, scriptId));
         }
     }
 
@@ -86,14 +126,14 @@ public partial class LogsViewModel : ViewModelBase
 
     private bool MatchesFilter(LogEntry entry)
     {
-        if (!string.Equals(SelectedScriptFilter, AllFilterLabel, StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(entry.ScriptId, SelectedScriptFilter, StringComparison.OrdinalIgnoreCase))
+        if (SelectedScriptFilter is not null &&
+            !string.Equals(SelectedScriptFilter.Key, AllFilterKey, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(entry.ScriptId, SelectedScriptFilter.Key, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
 
-        if (!string.Equals(SelectedLevelFilter, AllFilterLabel, StringComparison.OrdinalIgnoreCase) &&
-            LevelMap.TryGetValue(SelectedLevelFilter, out var expectedLevel) &&
+        if (SelectedLevelFilter?.Level is { } expectedLevel &&
             entry.Level != expectedLevel)
         {
             return false;

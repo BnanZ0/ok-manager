@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScriptManager.App.Services;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
 using ScriptManager.Core.Services.RunAdapters;
@@ -60,6 +61,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ManifestService = new ManifestService(Paths);
         StateStore = new StateStoreService(Paths);
         AppState = new AppState();
+        Loc.SetLanguage(AppState.LanguagePreference);
+        _statusBarText = Loc.Get("Common_Ready");
 
         _logHub = new LogHubService(Paths);
         _gitHubReleaseService = new GitHubReleaseService();
@@ -118,9 +121,32 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         };
 
         WireHandlers();
+        Loc.LanguageChanged += OnLanguageChanged;
 
         CurrentPage = ScriptsVm;
         ActiveNavKey = "Scripts";
+    }
+
+    private void OnLanguageChanged(AppLanguage _)
+    {
+        void Refresh()
+        {
+            if (_disposed) return;
+            OnPropertyChanged(nameof(WindowTitle));
+            SettingsVm.RefreshLocalization();
+            ScriptsVm.RefreshLocalization();
+            QueueVm.RefreshLocalization();
+            ReportsVm.RefreshLocalization();
+            LogsVm.RefreshLocalization();
+            ChildSessionVm.RefreshLocalization();
+            EmulatorVm.RefreshLocalization();
+            StatusBarText = Loc.Get("Common_Ready");
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            Refresh();
+        else
+            Dispatcher.UIThread.Post(Refresh);
     }
 
     /// <summary>
@@ -157,7 +183,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 LogsVm.EnsureScriptFilter(script.Id);
             }
 
-            _logHub.LogInfo("system", $"OK-Manager 已启动，已添加 {ScriptsVm.Scripts.Count} 个项目。", "系统");
+            _logHub.LogInfo("system", Loc.Format("Main_StartedLog", Loc.AppName, ScriptsVm.Scripts.Count), Loc.Get("Common_System"));
             AnnounceVersionChange();
             StartDayRolloverMonitor();
         });
@@ -204,8 +230,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 if (added.Count > 0)
                 {
                     StatusBarText = added.Count == 1
-                        ? $"自动检测到已安装项目「{added[0].Name}」。"
-                        : $"自动检测到 {added.Count} 个已安装项目。";
+                        ? Loc.Format("Main_DetectedAppOne", added[0].Name)
+                        : Loc.Format("Main_DetectedAppMany", added.Count);
                 }
 
                 ScriptsVm.UpdateDetectedGames(detectedGames);
@@ -230,8 +256,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         if (previous is not null)
         {
-            StatusBarText = $"OK-Manager 已从 v{previous} 更新到 v{current}。";
-            _logHub.LogInfo("system", StatusBarText, "系统");
+            StatusBarText = Loc.Format("Main_UpdatedFromTo", Loc.AppName, previous, current);
+            _logHub.LogInfo("system", StatusBarText, Loc.Get("Common_System"));
         }
         AppState.LastRunVersion = current;
         _ = StateStore.SaveAsync(AppState);
@@ -248,15 +274,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ScriptsVm.ProjectAdded += script =>
         {
             LogsVm.EnsureScriptFilter(script.Id);
-            StatusBarText = $"已添加项目「{script.Name}」。";
+            StatusBarText = Loc.Format("Main_ProjectAdded", script.Name);
         };
 
         SettingsVm.IsWorkInProgress = () =>
             QueueVm.IsQueueRunning || ScriptsVm.Scripts.Any(s => s.IsBusy || s.IsRunning);
         SettingsVm.UpdateFound += update =>
         {
-            StatusBarText = $"发现 OK-Manager 新版本 {update.TagName}，可在「设置」中更新。";
-            _logHub.LogInfo("system", $"发现 OK-Manager 新版本 {update.TagName}。", "系统");
+            StatusBarText = Loc.Format("Main_AppUpdateFound", Loc.AppName, update.TagName);
+            _logHub.LogInfo("system", StatusBarText, Loc.Get("Common_System"));
         };
         SettingsVm.DailyResetHourChanged += _ =>
         {
@@ -310,8 +336,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (item.IsLocal) return;
 
         item.RunState = ScriptRunState.CheckingUpdate;
-        item.StatusMessage = "正在检查最新版本...";
-        StatusBarText = $"正在检查「{item.Name}」更新...";
+        item.StatusMessage = Loc.Get("Main_CheckingLatest");
+        StatusBarText = Loc.Format("Main_CheckingProjectUpdate", item.Name);
 
         try
         {
@@ -320,17 +346,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             item.RefreshInstallStatus();
             item.RunState = ScriptRunState.Idle;
             item.StatusMessage = item.HasUpdate
-                ? $"发现新版本: {release.TagName}（{release.AssetName}）"
-                : $"已是最新版本（{release.TagName}）";
+                ? Loc.Format("Main_NewVersionDetail", release.TagName, release.AssetName)
+                : Loc.Format("Main_UpToDateVersion", release.TagName);
             _logHub.LogInfo(item.Id, $"检测到最新版本: {release.TagName} -> {release.AssetName}", "更新检查");
             StatusBarText = $"{item.Name}: {item.StatusMessage}";
         }
         catch (Exception ex)
         {
             item.RunState = ScriptRunState.Error;
-            item.StatusMessage = $"检查更新失败: {ex.Message}";
+            item.StatusMessage = Loc.Format("Settings_CheckUpdateFailed", ex.Message);
             _logHub.LogError(item.Id, $"检查更新失败: {ex.Message}", "更新检查");
-            StatusBarText = $"{item.Name}: 检查更新失败。";
+            StatusBarText = Loc.Format("Main_CheckUpdateFailedStatus", item.Name);
         }
     }
 
@@ -348,8 +374,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         item.RunState = ScriptRunState.Installing;
         item.ProgressPercent = 0;
-        item.StatusMessage = "正在获取版本信息...";
-        StatusBarText = $"正在安装「{item.Name}」...";
+        item.StatusMessage = Loc.Get("Install_FetchingVersion");
+        StatusBarText = Loc.Format("Main_InstallingProject", item.Name);
 
         try
         {
@@ -357,7 +383,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             {
                 item.ProgressPercent = report.Percentage;
                 item.StatusMessage = string.IsNullOrWhiteSpace(report.Detail)
-                    ? $"{report.Stage}（{report.Percentage:F0}%）"
+                    ? $"{report.Stage} ({report.Percentage:F0}%)"
                     : $"{report.Stage}: {report.Detail}";
                 dialog.Report(report);
             });
@@ -370,12 +396,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 var checkout = item.InstallDirectory;
                 if (item.IsInstalled && item.HasUpdate && item.LatestRelease is { } target)
                 {
-                    dialog.SetStage($"正在更新到 {target.TagName}...");
+                    dialog.SetStage(Loc.Format("Main_UpdatingTo", target.TagName));
                     await _gitCheckoutService.UpdateAsync(item.Manifest, target, progress, ct);
                 }
                 else
                 {
-                    dialog.SetStage("正在安装依赖...");
+                    dialog.SetStage(Loc.Get("Main_InstallingDeps"));
                     await _gitCheckoutService.SyncDependenciesAsync(item.Manifest, progress, ct);
                 }
                 installedVersion = await _gitCheckoutService.GetCurrentVersionAsync(checkout, ct);
@@ -387,7 +413,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     ? known
                     : await _pyAppifyService.CheckLatestAsync(item.Manifest, pyApp, ct);
                 item.LatestRelease = release;
-                dialog.SetStage($"正在增量更新到 {release.TagName}...");
+                dialog.SetStage(Loc.Format("Main_IncrementalUpdatingTo", release.TagName));
                 await _pyAppifyService.UpdateAsync(item.Manifest, pyApp, release.TagName, progress, ct);
                 installedVersion = release.TagName;
             }
@@ -397,7 +423,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     ? known
                     : await _releaseService.CheckLatestReleaseAsync(item.Manifest, ct);
                 item.LatestRelease = release;
-                dialog.SetStage($"准备下载 {release.TagName}...");
+                dialog.SetStage(Loc.Format("Main_PreparingDownload", release.TagName));
                 await _installerService.InstallAsync(item.Manifest, release, progress, ct);
                 installedVersion = release.TagName;
             }
@@ -408,8 +434,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
             item.ProgressPercent = 100;
             item.RunState = ScriptRunState.Idle;
-            item.StatusMessage = $"已安装 {installedVersion}";
-            StatusBarText = $"「{item.Name}」已就绪（{installedVersion}）。";
+            item.StatusMessage = Loc.Format("Main_InstalledVersion", installedVersion);
+            StatusBarText = Loc.Format("Main_ProjectReady", item.Name, installedVersion);
 
             dialog.RequestClose();
             await dialogClosed;
@@ -420,9 +446,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             item.RefreshInstallStatus();
             item.ProgressPercent = 0;
             item.RunState = ScriptRunState.Idle;
-            item.StatusMessage = "已取消安装。";
+            item.StatusMessage = Loc.Get("Main_InstallCancelled");
             _logHub.LogInfo(item.Id, "用户取消了下载安装。", "安装器");
-            StatusBarText = $"{item.Name}: 已取消安装。";
+            StatusBarText = Loc.Format("Main_InstallCancelledStatus", item.Name);
 
             dialog.RequestClose();
             await dialogClosed;
@@ -431,9 +457,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         catch (Exception ex)
         {
             item.RunState = ScriptRunState.Error;
-            item.StatusMessage = $"安装失败: {ex.Message}";
+            item.StatusMessage = Loc.Format("Main_InstallFailedFmt", ex.Message);
             _logHub.LogError(item.Id, $"安装失败: {ex.Message}", "安装器");
-            StatusBarText = $"{item.Name}: 安装失败。";
+            StatusBarText = Loc.Format("Main_InstallFailedStatus", item.Name);
 
             // Keep the window open showing the error until the user closes it.
             dialog.Fail(ex.Message);
@@ -451,8 +477,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             : ExecutionSessionMode.MainDesktop;
         var modeText = ScriptItemViewModel.FormatSessionMode(mode);
         item.RunState = ScriptRunState.Running;
-        item.StatusMessage = $"正在{modeText}中运行...";
-        StatusBarText = $"已启动「{item.Name}」（{modeText}）。";
+        item.StatusMessage = Loc.Format("Main_RunningInMode", modeText);
+        StatusBarText = Loc.Format("Main_StartedInMode", item.Name, modeText);
 
         var startedAt = DateTimeOffset.Now;
         ScriptRunResult result;
@@ -472,10 +498,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var endedAt = DateTimeOffset.Now;
         item.RunState = result.ErrorMessage is not null ? ScriptRunState.Error : ScriptRunState.Idle;
         item.StatusMessage = result.WasCancelled
-            ? "已手动停止。"
+            ? Loc.Get("Main_ManuallyStopped")
             : result.ErrorMessage is not null
-                ? $"错误: {result.ErrorMessage}"
-                : $"已退出（退出码 {result.ExitCode}）。";
+                ? Loc.Format("Main_ErrorFmt", result.ErrorMessage)
+                : Loc.Format("Main_ExitedWithCode", result.ExitCode);
         StatusBarText = $"{item.Name}: {item.StatusMessage}";
 
         var itemStatus = result.WasCancelled
@@ -502,7 +528,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private async Task StopScriptAsync(ScriptItemViewModel item)
     {
         item.RunState = ScriptRunState.Stopping;
-        item.StatusMessage = "正在结束进程树...";
+        item.StatusMessage = Loc.Get("Main_StoppingProcessTree");
         await _coordinator.StopAsync(item.Id);
     }
 
@@ -518,7 +544,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var rawQueued = allQueued.Where(s => !s.IsQueueCompleted).ToList();
         if (rawQueued.Count == 0)
         {
-            QueueVm.QueueStatusText = "队列中的所有项目均已完成，无需重复执行。";
+            QueueVm.QueueStatusText = Loc.Get("Main_QueueAllAlreadyDone");
             StatusBarText = QueueVm.QueueStatusText;
             return;
         }
@@ -558,7 +584,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         try
         {
-            QueueVm.QueueStatusText = $"正在执行队列，共 {queued.Count} 个项目...";
+            QueueVm.QueueStatusText = Loc.Format("Main_QueueRunningCount", queued.Count);
 
             for (var i = 0; i < queued.Count; i++)
             {
@@ -584,7 +610,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 if (!script.CanStart)
                 {
                     script.QueueStatus = QueueItemStatus.Failed;
-                    script.StatusMessage = script.IsInstalled ? "队列跳过：项目正忙或已在运行。" : "队列跳过：项目尚未安装。";
+                    script.StatusMessage = script.IsInstalled ? Loc.Get("Main_QueueSkipBusy") : Loc.Get("Main_QueueSkipNotInstalled");
                     failed = true;
                     var now = DateTimeOffset.Now;
                     runItems.Add(new RunHistoryItem
@@ -607,14 +633,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 {
                     script.QueueStatus = QueueItemStatus.Failed;
                     script.RunState = ScriptRunState.Error;
-                    script.StatusMessage = "队列跳过：未选择运行目标（请先选择桌面会话或模拟器实例）。";
+                    script.StatusMessage = Loc.Get("Main_QueueSkipNoTarget");
                     failed = true;
                     var now = DateTimeOffset.Now;
                     runItems.Add(new RunHistoryItem
                     {
                         ScriptId = script.Id,
                         ScriptName = script.Name,
-                        TargetName = "未选择",
+                        TargetName = Loc.Get("Main_TargetUnselected"),
                         TaskName = script.QueueTask?.ClassName,
                         StartedAt = now,
                         EndedAt = now,
@@ -628,7 +654,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 var task = script.QueueTask;
                 var resize = script.QueueResize;
                 var taskText = task is null ? string.Empty
-                    : resize is null ? $"任务 {task.ClassName}，" : $"任务 {task.ClassName}，分辨率 {resize}，";
+                    : resize is null ? Loc.Format("Main_QueueTaskPart", task.ClassName) : Loc.Format("Main_QueueTaskResizePart", task.ClassName, resize);
                 // ok-script: run the chosen task in console mode and exit when it is done.
                 var arguments = task is null ? null : OkScriptTaskService.AppendTaskArguments(script.Manifest.Arguments, task, resize);
                 // Other projects may name a separate unattended command line for the queue (三月七: main).
@@ -664,8 +690,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                         }
 
                         var targetText = target.ShortDisplayName;
-                        script.StatusMessage = $"队列执行中（{stepPrefix}{taskText}{targetText}）...";
-                        QueueVm.QueueStatusText = $"正在执行「{script.Name}」（{stepPrefix}{taskText}{targetText}）...";
+                        script.StatusMessage = Loc.Format("Main_QueueExecutingItem", stepPrefix, taskText, targetText);
+                        QueueVm.QueueStatusText = Loc.Format("Main_QueueStatusExecuting", script.Name, stepPrefix, taskText, targetText);
 
                         PreparedScriptRun? prepared = null;
                         try
@@ -713,7 +739,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                         Status = itemStatus,
                         ExitCode = result.ExitCode,
                         IssueCount = result.IssueCount,
-                        ErrorMessage = result.ErrorMessage ?? (itemStatus == RunHistoryItemStatus.Failed ? $"退出码 {result.ExitCode}" : null),
+                        ErrorMessage = result.ErrorMessage ?? (itemStatus == RunHistoryItemStatus.Failed ? Loc.Format("Main_ExitCodeFmt", result.ExitCode) : null),
                         ReportPath = result.ReportPath
                     });
 
@@ -726,7 +752,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     if (result.ExitCode != 0 || result.ErrorMessage is not null)
                     {
                         scriptFailed = true;
-                        lastError = result.ErrorMessage ?? $"执行失败（{target.ShortDisplayName}，退出码 {result.ExitCode}）。";
+                        lastError = result.ErrorMessage ?? Loc.Format("Main_ExecFailedFmt", target.ShortDisplayName, result.ExitCode);
                     }
                 }
 
@@ -734,7 +760,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 {
                     script.QueueStatus = QueueItemStatus.Cancelled;
                     script.RunState = ScriptRunState.Idle;
-                    script.StatusMessage = "已停止。";
+                    script.StatusMessage = Loc.Get("Main_Stopped");
                     continue;
                 }
 
@@ -743,15 +769,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     script.QueueStatus = QueueItemStatus.Succeeded;
                     script.RunState = ScriptRunState.Idle;
                     script.StatusMessage = targets.Count > 1
-                        ? $"已完成全部 {targets.Count} 个运行目标。"
-                        : "已完成（退出码 0）。";
+                        ? Loc.Format("Main_CompletedAllTargets", targets.Count)
+                        : Loc.Get("Main_CompletedExit0");
                 }
                 else
                 {
                     failed = true;
                     script.QueueStatus = QueueItemStatus.Failed;
                     script.RunState = ScriptRunState.Error;
-                    script.StatusMessage = lastError ?? "执行失败。";
+                    script.StatusMessage = lastError ?? Loc.Get("Main_ExecFailed");
                 }
 
                 if (usedChildSession &&
@@ -770,11 +796,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
 
             if (ct.IsCancellationRequested)
-                QueueVm.QueueStatusText = "队列已停止。";
+                QueueVm.QueueStatusText = Loc.Get("Main_QueueStopped");
             else if (!failed)
-                QueueVm.QueueStatusText = "队列已全部执行完成。";
+                QueueVm.QueueStatusText = Loc.Get("Main_QueueAllDone");
             else
-                QueueVm.QueueStatusText = "队列执行完成，部分项目失败。";
+                QueueVm.QueueStatusText = Loc.Get("Main_QueuePartialFailed");
             StatusBarText = QueueVm.QueueStatusText;
         }
         finally
@@ -819,8 +845,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             var current = await _emulatorManager.GetInstanceStatusAsync(instance, ct) ?? instance;
             if (current.Status != EmulatorInstanceStatus.Online)
             {
-                script.StatusMessage = $"队列执行中（{stepPrefix}正在启动模拟器 {label}...）";
-                QueueVm.QueueStatusText = $"正在启动模拟器 {label}（用于「{script.Name}」）...";
+                script.StatusMessage = Loc.Format("Main_QueueStartingEmulator", stepPrefix, label);
+                QueueVm.QueueStatusText = Loc.Format("Main_QueueStatusStartingEmulator", label, script.Name);
 
                 current = await _emulatorManager.StartInstanceAsync(
                     current,
@@ -831,8 +857,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 Dispatcher.UIThread.Post(() => EmulatorVm.UpdateInstanceInfo(current));
             }
 
-            script.StatusMessage = $"队列执行中（{stepPrefix}{taskText}{label}）...";
-            QueueVm.QueueStatusText = $"正在执行「{script.Name}」（{stepPrefix}{taskText}{label}）...";
+            script.StatusMessage = Loc.Format("Main_QueueExecutingItem", stepPrefix, taskText, label);
+            QueueVm.QueueStatusText = Loc.Format("Main_QueueStatusExecuting", script.Name, stepPrefix, taskText, label);
 
             var liveTarget = ExecutionTarget.Emulator(current);
             prepared = await _runAdapters.PrepareAsync(
@@ -860,7 +886,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             {
                 try
                 {
-                    script.StatusMessage = $"队列执行中（{stepPrefix}正在关闭模拟器 {label}...）";
+                    script.StatusMessage = Loc.Format("Main_QueueStoppingEmulator", stepPrefix, label);
                     var stopped = await _emulatorManager.StopInstanceAsync(
                         instance,
                         status => Dispatcher.UIThread.Post(() =>
@@ -917,7 +943,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private async Task StopQueueAsync()
     {
-        QueueVm.QueueStatusText = "正在停止当前队列任务...";
+        QueueVm.QueueStatusText = Loc.Get("Main_QueueStopping");
         _queueCts?.Cancel();
         await _coordinator.StopAllAsync();
     }
@@ -930,23 +956,23 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private async Task RepairChildEnvironmentAsync()
     {
-        ChildSessionVm.StatusMessage = "正在修复子会话环境...";
+        ChildSessionVm.StatusMessage = Loc.Get("Main_ChildRepairing");
         var (success, message) = await _childController.RepairEnvironmentAsync();
         await RefreshChildEnvironmentAsync();
         ChildSessionVm.StatusMessage = message;
-        StatusBarText = success ? "子会话环境修复完成。" : message;
+        StatusBarText = success ? Loc.Get("Main_ChildRepairDone") : message;
     }
 
     private async Task ConnectChildSessionAsync()
     {
         ChildSessionVm.ConnectionState = ChildSessionConnectionState.Connecting;
-        ChildSessionVm.StatusMessage = "正在连接本地回环 RDP 子会话并启动代理...";
+        ChildSessionVm.StatusMessage = Loc.Get("Main_ChildConnecting");
         try
         {
             await _childController.ConnectAsync(showPreview: false);
             await RefreshChildEnvironmentAsync();
             ChildSessionVm.ConnectionState = ChildSessionConnectionState.Connected;
-            ChildSessionVm.StatusMessage = "子会话已连接，运行代理已就绪。";
+            ChildSessionVm.StatusMessage = Loc.Get("Main_ChildConnected");
         }
         catch (Exception ex)
         {
@@ -962,7 +988,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         await RefreshChildEnvironmentAsync();
         ChildSessionVm.ConnectionState = ChildSessionConnectionState.Disconnected;
         ChildSessionVm.IsPreviewVisible = false;
-        ChildSessionVm.StatusMessage = "子会话已断开连接。";
+        ChildSessionVm.StatusMessage = Loc.Get("Main_ChildDisconnected");
     }
 
     private async Task RecordRunHistoryAsync(
@@ -1006,9 +1032,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private string _activeNavKey = "Scripts";
 
     [ObservableProperty]
-    private string _statusBarText = "就绪";
+    private string _statusBarText;
 
-    public string WindowTitle { get; } = $"OK-Manager v{AppUpdateService.CurrentVersion} — 自动化脚本管理器";
+    public string WindowTitle => Loc.Format("App_WindowTitle", AppUpdateService.CurrentVersion);
 
     public bool IsScriptsSelected => ActiveNavKey == "Scripts";
     public bool IsReportsSelected => ActiveNavKey == "Reports";
@@ -1091,6 +1117,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        Loc.LanguageChanged -= OnLanguageChanged;
         _dayRolloverTimer?.Stop();
         _dayRolloverTimer = null;
         _queueCts?.Dispose();

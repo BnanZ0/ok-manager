@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using ScriptManager.Core.Localization;
 
 namespace ScriptManager.Core.Models;
 
@@ -95,7 +96,30 @@ public sealed class ScriptManifest
     public string Id { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
+    public Dictionary<string, string>? NameI18n { get; set; }
+    public Dictionary<string, string>? DescriptionI18n { get; set; }
     public string Category { get; set; } = "Automation";
+
+    public string GetLocalizedName(AppLanguage? language = null)
+        => ResolveLocalizedText(Name, NameI18n, language ?? Loc.CurrentLanguage);
+
+    public string GetLocalizedDescription(AppLanguage? language = null)
+        => ResolveLocalizedText(Description, DescriptionI18n, language ?? Loc.CurrentLanguage);
+
+    private static string ResolveLocalizedText(string fallback, Dictionary<string, string>? map, AppLanguage language)
+    {
+        if (map is null || map.Count == 0)
+            return fallback;
+
+        var code = language.ToCode();
+        foreach (var kv in map)
+        {
+            if (string.Equals(kv.Key, code, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(kv.Value))
+                return kv.Value;
+        }
+
+        return fallback;
+    }
 
     /// <summary>Icon file relative to the manifest's folder, e.g. "icons/m7a.webp" (from the project's Mirror酱 page).</summary>
     public string? Icon { get; set; }

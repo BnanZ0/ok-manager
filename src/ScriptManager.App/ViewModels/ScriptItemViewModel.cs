@@ -3,6 +3,7 @@ using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScriptManager.App.Services;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
 
@@ -14,8 +15,8 @@ namespace ScriptManager.App.ViewModels;
 /// </summary>
 public sealed record QueueTaskOption(bool InQueue, OkScriptTask? Task, string Label)
 {
-    public static readonly QueueTaskOption NotQueued = new(false, null, "不执行");
-    public static readonly QueueTaskOption RunProject = new(true, null, "执行");
+    public static QueueTaskOption CreateNotQueued() => new(false, null, Loc.Get("Scripts_QueueNotQueued"));
+    public static QueueTaskOption CreateRunProject() => new(true, null, Loc.Get("Scripts_QueueRunProject"));
 
     /// <summary>Value saved in <see cref="InstalledScriptState.QueueTask"/>.</summary>
     public string? StateValue => !InQueue ? null : Task?.ClassName ?? string.Empty;
@@ -26,7 +27,7 @@ public sealed record QueueTaskOption(bool InQueue, OkScriptTask? Task, string La
 /// <summary>An entry of the queue resolution dropdown; Resolution null = do not resize.</summary>
 public sealed record ResolutionOption(GameResolution? Resolution, string Label)
 {
-    public static readonly ResolutionOption NoResize = new(null, "不调整分辨率");
+    public static ResolutionOption CreateNoResize() => new(null, Loc.Get("Scripts_NoResize"));
 
     public static ResolutionOption For(GameResolution resolution) => new(resolution, resolution.ToString());
 
@@ -54,12 +55,12 @@ public sealed partial class EmulatorTargetOptionViewModel : ViewModelBase
 
     public string StatusText => Info.Status switch
     {
-        EmulatorInstanceStatus.Online => "运行中",
-        EmulatorInstanceStatus.Starting => "启动中",
-        EmulatorInstanceStatus.Stopping => "停止中",
-        EmulatorInstanceStatus.Offline => "已停止",
-        EmulatorInstanceStatus.Error => "异常",
-        _ => "未知"
+        EmulatorInstanceStatus.Online => Loc.Get("Emulator_StatusOnline"),
+        EmulatorInstanceStatus.Starting => Loc.Get("Emulator_StatusStartingShort"),
+        EmulatorInstanceStatus.Stopping => Loc.Get("Emulator_StatusStoppingShort"),
+        EmulatorInstanceStatus.Offline => Loc.Get("Emulator_StatusOffline"),
+        EmulatorInstanceStatus.Error => Loc.Get("Emulator_StatusError"),
+        _ => Loc.Get("Common_Unknown")
     };
 
     [ObservableProperty]
@@ -73,15 +74,19 @@ public sealed partial class EmulatorTargetOptionViewModel : ViewModelBase
         OnPropertyChanged(nameof(AdbAddress));
         OnPropertyChanged(nameof(StatusText));
     }
+
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(StatusText));
+    }
 }
 
 public partial class ScriptItemViewModel : ViewModelBase
 {
-    public static readonly SessionModeOption MainDesktopOption = new(ExecutionSessionMode.MainDesktop, "主桌面");
-    public static readonly SessionModeOption ChildSessionOption = new(ExecutionSessionMode.ChildSession, "子会话");
-
     public ScriptManifest Manifest { get; }
     private readonly AppPaths _paths;
+    private SessionModeOption _mainDesktopOption;
+    private SessionModeOption _childSessionOption;
 
     public ScriptItemViewModel(ScriptManifest manifest, InstalledScriptState? state, AppPaths paths)
     {
@@ -94,13 +99,15 @@ public partial class ScriptItemViewModel : ViewModelBase
             ? preferred
             : manifest.DefaultSessionMode;
 
-        AvailableSessionModes = manifest.SupportsChildSession
-            ? new[] { MainDesktopOption, ChildSessionOption }
-            : new[] { MainDesktopOption };
+        _mainDesktopOption = new SessionModeOption(ExecutionSessionMode.MainDesktop, Loc.Get("Common_MainDesktop"));
+        _childSessionOption = new SessionModeOption(ExecutionSessionMode.ChildSession, Loc.Get("Common_ChildSession"));
+        _availableSessionModes = manifest.SupportsChildSession
+            ? new[] { _mainDesktopOption, _childSessionOption }
+            : new[] { _mainDesktopOption };
 
         _selectedSessionModeOption = initialMode == ExecutionSessionMode.ChildSession && manifest.SupportsChildSession
-            ? ChildSessionOption
-            : MainDesktopOption;
+            ? _childSessionOption
+            : _mainDesktopOption;
 
         _desktopTargetEnabled = manifest.SupportsDesktop && (state?.DesktopTargetEnabled ?? true);
         _savedEmulatorInstanceKeys = state?.SelectedEmulatorInstanceKeys?
@@ -110,22 +117,85 @@ public partial class ScriptItemViewModel : ViewModelBase
 
         _savedQueueTask = state?.QueueTask;
         _lastReportPath = state?.LastReportPath is { } report && File.Exists(report) ? report : null;
-        var options = new List<ResolutionOption> { ResolutionOption.NoResize };
-        options.AddRange(GameResolution.Presets.Select(ResolutionOption.For));
+
         GameResolution? savedResize = null;
         if (GameResolution.TryParse(state?.QueueResize, out var parsed) && parsed is not null)
         {
             savedResize = parsed;
-            if (!GameResolution.Presets.Contains(parsed)) options.Add(ResolutionOption.For(parsed));
         }
-        ResolutionOptions = options;
-        _selectedResolutionOption = options.First(o => o.Resolution == savedResize);
+        _resolutionOptions = BuildResolutionOptions(savedResize);
+        _selectedResolutionOption = _resolutionOptions.First(o => o.Resolution == savedResize);
+        _queueTaskOptions = new[] { QueueTaskOption.CreateNotQueued() };
+        _selectedQueueTaskOption = _queueTaskOptions[0];
+        _statusMessage = Loc.Get("Common_Ready");
 
         RefreshInstallStatus();
     }
 
+    private static IReadOnlyList<ResolutionOption> BuildResolutionOptions(GameResolution? extra)
+    {
+        var options = new List<ResolutionOption> { ResolutionOption.CreateNoResize() };
+        options.AddRange(GameResolution.Presets.Select(ResolutionOption.For));
+        if (extra is not null && !GameResolution.Presets.Contains(extra))
+            options.Add(ResolutionOption.For(extra));
+        return options;
+    }
+
+    public void RefreshLocalization()
+    {
+        IsRefreshingQueueOptions = true;
+        try
+        {
+            var currentMode = SelectedSessionMode;
+            _mainDesktopOption = new SessionModeOption(ExecutionSessionMode.MainDesktop, Loc.Get("Common_MainDesktop"));
+            _childSessionOption = new SessionModeOption(ExecutionSessionMode.ChildSession, Loc.Get("Common_ChildSession"));
+            AvailableSessionModes = Manifest.SupportsChildSession
+                ? new[] { _mainDesktopOption, _childSessionOption }
+                : new[] { _mainDesktopOption };
+            SelectedSessionModeOption = currentMode == ExecutionSessionMode.ChildSession && Manifest.SupportsChildSession
+                ? _childSessionOption
+                : _mainDesktopOption;
+
+            var currentResize = _selectedResolutionOption.Resolution;
+            ResolutionOptions = BuildResolutionOptions(currentResize);
+            SelectedResolutionOption = ResolutionOptions.First(o => o.Resolution == currentResize);
+
+            var options = new List<QueueTaskOption> { QueueTaskOption.CreateNotQueued() };
+            if (HasOneTimeTasks)
+                options.AddRange(OneTimeTasks.Select(t => new QueueTaskOption(true, t, t.ClassName)));
+            else
+                options.Add(QueueTaskOption.CreateRunProject());
+            QueueTaskOptions = options;
+            SelectedQueueTaskOption = options.FirstOrDefault(o => o.StateValue == _savedQueueTask) ?? options[0];
+        }
+        finally
+        {
+            IsRefreshingQueueOptions = false;
+        }
+
+        foreach (var emu in EmulatorTargetOptions)
+        {
+            emu.RefreshLocalization();
+        }
+
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(Description));
+        OnPropertyChanged(nameof(TitleVersion));
+        OnPropertyChanged(nameof(SourceSummary));
+        OnPropertyChanged(nameof(VersionDisplay));
+        OnPropertyChanged(nameof(InstallButtonText));
+        OnPropertyChanged(nameof(StatusBadgeText));
+        OnPropertyChanged(nameof(QueueBadgeText));
+        OnPropertyChanged(nameof(TargetSummaryText));
+        OnPropertyChanged(nameof(TargetSequenceText));
+        if (RunState == ScriptRunState.Idle && QueueStatus is null)
+        {
+            StatusMessage = Loc.Get("Common_Ready");
+        }
+    }
+
     public string Id => Manifest.Id;
-    public string Name => Manifest.Name;
+    public string Name => Manifest.GetLocalizedName();
     public Bitmap? Icon => ProjectIcons.Load(Manifest.IconPath);
     public bool HasIcon => Icon is not null;
 
@@ -133,23 +203,23 @@ public partial class ScriptItemViewModel : ViewModelBase
     public string TitleVersion => !IsInstalled
         ? string.Empty
         : HasUpdate && LatestRelease is not null
-            ? $"{InstalledVersion ?? "本地"} → {LatestRelease.TagName}"
+            ? $"{InstalledVersion ?? Loc.Get("Scripts_LocalLabel")} → {LatestRelease.TagName}"
             : InstalledVersion ?? string.Empty;
-    public string Description => Manifest.Description;
+    public string Description => Manifest.GetLocalizedDescription();
     public string Category => Manifest.Category;
     public string SourceSummary => IsLocal
-        ? $"本地: {InstallDirectory}"
+        ? $"{Loc.Get("Scripts_LocalLabel")}: {InstallDirectory}"
         : UsesGit
             ? $"Git Clone: {InstallDirectory}"
             : DescribeSource(Manifest.Source);
 
     public static string DescribeSource(DownloadSource source) => source.Type switch
     {
-        DownloadSourceType.MirrorChyan => $"Mirror酱: {source.ResourceId}",
-        DownloadSourceType.Local => "本地已有安装",
-        DownloadSourceType.GitCheckout => "本地 Git Clone",
-        DownloadSourceType.GitHubRelease => $"GitHub 仓库: {source.Repo}",
-        _ => $"直链下载: {source.DirectUrl}"
+        DownloadSourceType.MirrorChyan => Loc.Format("Source_Describe_MirrorChyan", source.ResourceId),
+        DownloadSourceType.Local => Loc.Get("Source_Describe_Local"),
+        DownloadSourceType.GitCheckout => Loc.Get("Source_Describe_GitCheckout"),
+        DownloadSourceType.GitHubRelease => Loc.Format("Source_Describe_GitHub", source.Repo),
+        _ => Loc.Format("Source_Describe_DirectUrl", source.DirectUrl)
     };
     public bool RequiresAdmin => Manifest.RequiresAdmin;
     public bool UsesMirrorChyan => Manifest.Source.Type == DownloadSourceType.MirrorChyan;
@@ -164,7 +234,8 @@ public partial class ScriptItemViewModel : ViewModelBase
     public string InstallDirectory => _paths.ResolveInstallDirectory(Manifest);
     public string ExecutablePath => _paths.ResolveExecutablePath(Manifest);
 
-    public IReadOnlyList<SessionModeOption> AvailableSessionModes { get; }
+    [ObservableProperty]
+    private IReadOnlyList<SessionModeOption> _availableSessionModes;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SelectedSessionMode))]
@@ -229,8 +300,8 @@ public partial class ScriptItemViewModel : ViewModelBase
         {
             _desktopTargetEnabled = enabled;
             SelectedSessionModeOption = mode == ExecutionSessionMode.ChildSession && SupportsChildSession
-                ? ChildSessionOption
-                : MainDesktopOption;
+                ? _childSessionOption
+                : _mainDesktopOption;
             NotifyTargetPropertiesChanged();
         }
         finally
@@ -264,7 +335,7 @@ public partial class ScriptItemViewModel : ViewModelBase
         {
             var targets = ResolveExecutionTargets();
             if (targets.Count == 0)
-                return "选择运行目标";
+                return Loc.Get("Scripts_TargetSelect");
 
             var hasDesktop = targets.Any(t => t.Kind == ExecutionTargetKind.Desktop);
             var emulators = targets.Where(t => t.Kind == ExecutionTargetKind.Emulator).ToList();
@@ -276,9 +347,9 @@ public partial class ScriptItemViewModel : ViewModelBase
                 return emulators[0].ShortDisplayName;
 
             if (!hasDesktop)
-                return $"{emulators.Count} 个模拟器";
+                return Loc.Format("Scripts_TargetEmulatorsCount", emulators.Count);
 
-            return $"{FormatSessionMode(SelectedSessionMode)} + {emulators.Count} 个模拟器";
+            return Loc.Format("Scripts_TargetDesktopAndEmulators", FormatSessionMode(SelectedSessionMode), emulators.Count);
         }
     }
 
@@ -288,9 +359,9 @@ public partial class ScriptItemViewModel : ViewModelBase
         {
             var targets = ResolveExecutionTargets();
             if (targets.Count == 0)
-                return "尚未选择运行目标";
+                return Loc.Get("Scripts_TargetNone");
 
-            return "执行顺序: " + string.Join(" → ", targets.Select(t => t.ShortDisplayName));
+            return Loc.Format("Scripts_TargetOrder", string.Join(" → ", targets.Select(t => t.ShortDisplayName)));
         }
     }
 
@@ -439,7 +510,7 @@ public partial class ScriptItemViewModel : ViewModelBase
     public bool HasReport => LastReportPath is not null;
 
     [ObservableProperty]
-    private string _statusMessage = "就绪";
+    private string _statusMessage;
 
     public bool IsBusy => RunState is ScriptRunState.CheckingUpdate or ScriptRunState.Installing
         or ScriptRunState.Stopping or ScriptRunState.Uninstalling;
@@ -456,20 +527,16 @@ public partial class ScriptItemViewModel : ViewModelBase
     {
         get
         {
-            var local = IsInstalled ? (InstalledVersion ?? "已安装（本地）") : "未安装";
+            var local = IsInstalled ? (InstalledVersion ?? Loc.Get("Scripts_InstalledLocal")) : Loc.Get("Scripts_BadgeNotInstalled");
             return LatestRelease is null
                 ? local
-                : $"{local}  ->  最新版本: {LatestRelease.TagName}";
+                : Loc.Format("Scripts_LatestVersionFmt", local, LatestRelease.TagName);
         }
     }
 
-    /// <summary>
-    /// 安装 sets up a missing install (for a git clone: its virtual environment and dependencies); 更新 updates it.
-    /// A git update also syncs the dependencies, so there is no separate button for that.
-    /// </summary>
     public string InstallButtonText => !IsInstalled
-        ? "安装"
-        : HasUpdate ? "更新" : "重新安装";
+        ? Loc.Get("Scripts_InstallBtn")
+        : HasUpdate ? Loc.Get("Scripts_UpdateBtn") : Loc.Get("Scripts_ReinstallBtn");
 
     /// <summary>The install button only when there is something to do: install or update (not reinstall).</summary>
     public bool ShowInstallButton => CanDownload && (!IsInstalled || HasUpdate);
@@ -483,13 +550,13 @@ public partial class ScriptItemViewModel : ViewModelBase
 
     public string StatusBadgeText => RunState switch
     {
-        ScriptRunState.Running => "运行中",
-        ScriptRunState.Installing => "安装中...",
-        ScriptRunState.CheckingUpdate => "检查中...",
-        ScriptRunState.Stopping => "正在停止...",
-        ScriptRunState.Uninstalling => "卸载中...",
-        ScriptRunState.Error => "出错",
-        _ => IsInstalled ? "已安装" : "未安装"
+        ScriptRunState.Running => Loc.Get("Scripts_BadgeRunning"),
+        ScriptRunState.Installing => Loc.Get("Scripts_BadgeInstalling"),
+        ScriptRunState.CheckingUpdate => Loc.Get("Scripts_BadgeChecking"),
+        ScriptRunState.Stopping => Loc.Get("Scripts_BadgeStopping"),
+        ScriptRunState.Uninstalling => Loc.Get("Scripts_BadgeUninstalling"),
+        ScriptRunState.Error => Loc.Get("Scripts_BadgeError"),
+        _ => IsInstalled ? Loc.Get("Scripts_BadgeInstalled") : Loc.Get("Scripts_BadgeNotInstalled")
     };
 
     public void RefreshInstallStatus()
@@ -512,9 +579,9 @@ public partial class ScriptItemViewModel : ViewModelBase
     public bool IsRefreshingQueueOptions { get; private set; }
 
     [ObservableProperty]
-    private IReadOnlyList<QueueTaskOption> _queueTaskOptions = new[] { QueueTaskOption.NotQueued };
+    private IReadOnlyList<QueueTaskOption> _queueTaskOptions;
 
-    private QueueTaskOption _selectedQueueTaskOption = QueueTaskOption.NotQueued;
+    private QueueTaskOption _selectedQueueTaskOption;
 
     /// <summary>The queue dropdown's choice. Null writes (the ComboBox clearing while its list changes) are ignored.</summary>
     public QueueTaskOption? SelectedQueueTaskOption
@@ -540,7 +607,8 @@ public partial class ScriptItemViewModel : ViewModelBase
         }
     }
 
-    public IReadOnlyList<ResolutionOption> ResolutionOptions { get; }
+    [ObservableProperty]
+    private IReadOnlyList<ResolutionOption> _resolutionOptions;
 
     private ResolutionOption _selectedResolutionOption;
 
@@ -582,11 +650,11 @@ public partial class ScriptItemViewModel : ViewModelBase
 
     public string QueueBadgeText => QueueStatus switch
     {
-        QueueItemStatus.Running => "执行中",
-        QueueItemStatus.Succeeded => "已完成",
-        QueueItemStatus.Failed => "执行失败",
-        QueueItemStatus.Cancelled => "已取消",
-        _ => "已加入队列"
+        QueueItemStatus.Running => Loc.Get("Scripts_QueueBadgeRunning"),
+        QueueItemStatus.Succeeded => Loc.Get("Scripts_QueueBadgeSucceeded"),
+        QueueItemStatus.Failed => Loc.Get("Scripts_QueueBadgeFailed"),
+        QueueItemStatus.Cancelled => Loc.Get("Scripts_QueueBadgeCancelled"),
+        _ => Loc.Get("Scripts_QueueBadgeQueued")
     };
 
     public void RefreshOneTimeTasks()
@@ -596,17 +664,18 @@ public partial class ScriptItemViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasOneTimeTasks));
 
         // ok-script projects list their tasks; other projects can only be started normally.
-        var options = new List<QueueTaskOption> { QueueTaskOption.NotQueued };
+        var notQueued = QueueTaskOption.CreateNotQueued();
+        var options = new List<QueueTaskOption> { notQueued };
         if (HasOneTimeTasks)
             options.AddRange(OneTimeTasks.Select(t => new QueueTaskOption(true, t, t.ClassName)));
         else
-            options.Add(QueueTaskOption.RunProject);
+            options.Add(QueueTaskOption.CreateRunProject());
 
         IsRefreshingQueueOptions = true;
         try
         {
             QueueTaskOptions = options;
-            SelectedQueueTaskOption = options.FirstOrDefault(o => o.StateValue == _savedQueueTask) ?? QueueTaskOption.NotQueued;
+            SelectedQueueTaskOption = options.FirstOrDefault(o => o.StateValue == _savedQueueTask) ?? notQueued;
         }
         finally
         {
@@ -623,7 +692,7 @@ public partial class ScriptItemViewModel : ViewModelBase
 
     public static string FormatSessionMode(ExecutionSessionMode mode) => mode switch
     {
-        ExecutionSessionMode.ChildSession => "子会话",
-        _ => "主桌面"
+        ExecutionSessionMode.ChildSession => Loc.Get("Common_ChildSession"),
+        _ => Loc.Get("Common_MainDesktop")
     };
 }

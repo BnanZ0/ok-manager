@@ -2,6 +2,14 @@
   "id": "okww",
   "name": "OK-WW（鸣潮自动化）",
   "description": "鸣潮后台自动化工具，支持在隔离的 Windows 子会话中后台运行。",
+  "nameI18n": {
+    "en": "OK-WW (Wuthering Waves)",
+    "zh-Hant": "OK-WW（鳴潮自動化）"
+  },
+  "descriptionI18n": {
+    "en": "Background automation tool for Wuthering Waves. Supports Windows Child Session isolation.",
+    "zh-Hant": "鳴潮背景自動化工具，支援在隔離的 Windows 子工作階段中背景執行。"
+  },
   "category": "游戏自动化",
   "icon": "icons/okww.png",
   "homepageUrl": "https://github.com/ok-oldking/ok-wuthering-waves",
@@ -29,7 +37,9 @@
   "workingDirectory": "",
   "outputEncoding": "utf-8",
   "isOkScript": true,
-  "gameWindow": { "process": "Client-Win64-Shipping.exe" },
+  "gameWindow": {
+    "process": "Client-Win64-Shipping.exe"
+  },
   "requiresAdmin": true,
   "supportsChildSession": true,
   "defaultSessionMode": "ChildSession"

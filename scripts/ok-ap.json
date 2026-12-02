@@ -2,6 +2,14 @@
   "id": "ok-ap",
   "name": "OK-AP（蓝色星原：旅谣自动化）",
   "description": "蓝色星原：旅谣后台自动化工具，支持在隔离的 Windows 子会话中后台运行。",
+  "nameI18n": {
+    "en": "OK-AP (Azur Promilia)",
+    "zh-Hant": "OK-AP（藍色星原：旅謠自動化）"
+  },
+  "descriptionI18n": {
+    "en": "Background automation tool for Azur Promilia. Supports running in an isolated Windows Child Session.",
+    "zh-Hant": "藍色星原：旅謠背景自動化工具，支援在隔離的 Windows 子工作階段中背景執行。"
+  },
   "category": "游戏自动化",
   "icon": "icons/ok-ap.png",
   "homepageUrl": "https://github.com/longer-sausage/ok-ap",
@@ -27,7 +35,9 @@
   "workingDirectory": "",
   "outputEncoding": "utf-8",
   "isOkScript": true,
-  "gameWindow": { "process": "AzurPromilia.exe" },
+  "gameWindow": {
+    "process": "AzurPromilia.exe"
+  },
   "requiresAdmin": true,
   "supportsChildSession": true,
   "defaultSessionMode": "ChildSession"

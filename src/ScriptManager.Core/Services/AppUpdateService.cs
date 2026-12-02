@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 
 namespace ScriptManager.Core.Services;
@@ -63,7 +64,8 @@ public sealed class AppUpdateService : IDisposable
     public const string FileManifestName = "app-files.json";
     public const string CleanupListName = "update-cleanup.txt";
     public const string AppExecutableName = "ScriptManager.App.exe";
-    private const string ChangelogFileName = "CHANGELOG.zh-CN.md";
+    private const string ChangelogZhFileName = "CHANGELOG.zh-CN.md";
+    private const string ChangelogEnFileName = "CHANGELOG.md";
 
     /// <summary>Top-level entries of the app folder that belong to the user and are never replaced or removed.</summary>
     private static readonly HashSet<string> ProtectedEntries = new(StringComparer.OrdinalIgnoreCase)
@@ -222,7 +224,8 @@ public sealed class AppUpdateService : IDisposable
     {
         try
         {
-            var url = $"https://raw.githubusercontent.com/{_repo}/{Uri.EscapeDataString(release.TagName)}/{ChangelogFileName}";
+            var changelogFile = Loc.CurrentLanguage == AppLanguage.En ? ChangelogEnFileName : ChangelogZhFileName;
+            var url = $"https://raw.githubusercontent.com/{_repo}/{Uri.EscapeDataString(release.TagName)}/{changelogFile}";
             using var response = await _http.GetAsync(url, ct).ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
             {

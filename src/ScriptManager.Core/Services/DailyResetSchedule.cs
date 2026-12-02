@@ -1,3 +1,4 @@
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 
 namespace ScriptManager.Core.Services;
@@ -30,21 +31,21 @@ public static class DailyResetSchedule
     {
         var dow = logicalDate.DayOfWeek switch
         {
-            DayOfWeek.Monday => "周一",
-            DayOfWeek.Tuesday => "周二",
-            DayOfWeek.Wednesday => "周三",
-            DayOfWeek.Thursday => "周四",
-            DayOfWeek.Friday => "周五",
-            DayOfWeek.Saturday => "周六",
-            DayOfWeek.Sunday => "周日",
+            DayOfWeek.Monday => Loc.Get("Date_Mon"),
+            DayOfWeek.Tuesday => Loc.Get("Date_Tue"),
+            DayOfWeek.Wednesday => Loc.Get("Date_Wed"),
+            DayOfWeek.Thursday => Loc.Get("Date_Thu"),
+            DayOfWeek.Friday => Loc.Get("Date_Fri"),
+            DayOfWeek.Saturday => Loc.Get("Date_Sat"),
+            DayOfWeek.Sunday => Loc.Get("Date_Sun"),
             _ => string.Empty
         };
 
         var datePart = $"{logicalDate:yyyy-MM-dd} ({dow})";
         if (logicalDate == currentLogicalDate)
-            return $"今天 · {datePart}";
+            return $"{Loc.Get("Date_Today")} · {datePart}";
         if (logicalDate == currentLogicalDate.AddDays(-1))
-            return $"昨天 · {datePart}";
+            return $"{Loc.Get("Date_Yesterday")} · {datePart}";
         return datePart;
     }
 

@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 
 namespace ScriptManager.App.ViewModels;
@@ -20,16 +21,17 @@ public partial class InstallDialogViewModel : ViewModelBase
     {
         ProjectName = projectName;
         _cts = cts;
+        _stage = Loc.Get("Install_FetchingVersion");
     }
 
     public string ProjectName { get; }
-    public string Title => $"安装 {ProjectName}";
+    public string Title => Loc.Format("Install_TitleFmt", ProjectName);
 
     /// <summary>Raised when the window should close.</summary>
     public event Action? CloseRequested;
 
     [ObservableProperty]
-    private string _stage = "正在获取版本信息...";
+    private string _stage;
 
     [ObservableProperty]
     private string _detail = string.Empty;
@@ -76,7 +78,7 @@ public partial class InstallDialogViewModel : ViewModelBase
     {
         IsRunning = false;
         HasError = true;
-        Stage = "安装失败";
+        Stage = Loc.Get("Install_Failed");
         ErrorMessage = message;
     }
 
@@ -91,7 +93,7 @@ public partial class InstallDialogViewModel : ViewModelBase
     {
         if (!IsRunning || IsCancelling) return;
         IsCancelling = true;
-        Stage = "正在取消...";
+        Stage = Loc.Get("Install_Cancelling");
         Detail = string.Empty;
         IsIndeterminate = true;
         _cts.Cancel();

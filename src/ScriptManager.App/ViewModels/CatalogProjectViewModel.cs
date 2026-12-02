@@ -1,5 +1,6 @@
 using Avalonia.Media.Imaging;
 using ScriptManager.App.Services;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 
 namespace ScriptManager.App.ViewModels;
@@ -18,16 +19,16 @@ public sealed class CatalogProjectViewModel
     public bool IsGameDetected { get; }
     public bool GameAlreadyHasApp { get; }
     public string? BadgeText => GameAlreadyHasApp
-        ? "该游戏已有项目"
+        ? Loc.Get("Scripts_CatalogBadgeGameHasApp")
         : IsGameDetected
-            ? "已检测到游戏"
+            ? Loc.Get("Scripts_CatalogBadgeGameDetected")
             : null;
     public bool HasBadge => !string.IsNullOrEmpty(BadgeText);
-    public string Name => Manifest.Name;
+    public string Name => Manifest.GetLocalizedName();
     public Bitmap? Icon => ProjectIcons.Load(Manifest.IconPath);
     public bool HasIcon => Icon is not null;
-    public string Description => Manifest.Description;
-    public string SourceSummary => "可选来源: " + string.Join(" / ",
-        Manifest.GetDownloadSources().Select(s => SourceOptionViewModel.ShortName(s.Type)).Append("本地安装")
-            .Concat(Manifest.IsOkScript ? new[] { "Git Clone" } : Array.Empty<string>()));
+    public string Description => Manifest.GetLocalizedDescription();
+    public string SourceSummary => Loc.Format("Scripts_CatalogSourcesPrefix", string.Join(" / ",
+        Manifest.GetDownloadSources().Select(s => SourceOptionViewModel.ShortName(s.Type)).Append(Loc.Get("Scripts_CatalogLocalInstall"))
+            .Concat(Manifest.IsOkScript ? new[] { Loc.Get("Source_Short_GitCheckout") } : Array.Empty<string>())));
 }

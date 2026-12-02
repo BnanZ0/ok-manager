@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
 
@@ -22,7 +23,7 @@ public partial class ScriptsViewModel : ViewModelBase
         _appState = appState;
         Queue = queue;
         Scripts.CollectionChanged += (_, _) => UpdateQueueCount();
-        _bannerMessage = "正在加载项目...";
+        _bannerMessage = Loc.Get("Scripts_Loading");
     }
 
     /// <summary>The run queue, shown as a panel on the project page.</summary>
@@ -58,7 +59,10 @@ public partial class ScriptsViewModel : ViewModelBase
     private bool _isCdkPromptOpen;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CdkPromptSubtitle))]
     private string _cdkPromptProjectName = string.Empty;
+
+    public string CdkPromptSubtitle => Loc.Format("Scripts_CdkDialogSubtitle", CdkPromptProjectName);
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConfirmCdkCommand))]
@@ -71,7 +75,12 @@ public partial class ScriptsViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsProjectPickerVisible))]
     [NotifyPropertyChangedFor(nameof(IsSourcePickerVisible))]
+    [NotifyPropertyChangedFor(nameof(ChooseSourceSubtitle))]
     private CatalogProjectViewModel? _selectedProject;
+
+    public string ChooseSourceSubtitle => SelectedProject is { } p
+        ? Loc.Format("Scripts_ChooseSourceSubtitle", p.Name)
+        : string.Empty;
 
     [ObservableProperty]
     private string _sourceError = string.Empty;
@@ -101,6 +110,21 @@ public partial class ScriptsViewModel : ViewModelBase
     public Func<Task>? RefreshEmulatorsHandler { get; set; }
 
     private IReadOnlyList<EmulatorInstanceInfo> _knownEmulators = Array.Empty<EmulatorInstanceInfo>();
+
+    public void RefreshLocalization()
+    {
+        foreach (var script in Scripts)
+        {
+            script.RefreshLocalization();
+        }
+        RefreshAvailableProjects();
+        if (IsLoading)
+            BannerMessage = Loc.Get("Scripts_Loading");
+        else
+            UpdateBanner(LoadWarnings.Count);
+        OnPropertyChanged(nameof(ChooseSourceSubtitle));
+        OnPropertyChanged(nameof(CdkPromptSubtitle));
+    }
 
     public void SyncEmulatorInstances(IReadOnlyList<EmulatorInstanceInfo> instances)
     {
@@ -233,7 +257,7 @@ public partial class ScriptsViewModel : ViewModelBase
             switch (e.PropertyName)
             {
                 case nameof(ScriptItemViewModel.SelectedSessionModeOption):
-                    await SaveScriptStateAsync(item);
+                    if (!item.IsRefreshingQueueOptions) await SaveScriptStateAsync(item);
                     break;
                 case nameof(ScriptItemViewModel.SelectedQueueTaskOption):
                     UpdateQueueCount();
@@ -243,7 +267,7 @@ public partial class ScriptsViewModel : ViewModelBase
                     UpdateQueueCount();
                     break;
                 case nameof(ScriptItemViewModel.SelectedResolutionOption):
-                    await SaveScriptStateAsync(item);
+                    if (!item.IsRefreshingQueueOptions) await SaveScriptStateAsync(item);
                     break;
             }
         };
@@ -284,10 +308,10 @@ public partial class ScriptsViewModel : ViewModelBase
     private void UpdateBanner(int warningCount = 0)
     {
         BannerMessage = Scripts.Count == 0
-            ? "还没有添加任何项目"
+            ? Loc.Get("Scripts_BannerEmpty")
             : warningCount > 0
-                ? $"已添加 {Scripts.Count} 个项目，配置加载时发现 {warningCount} 条警告。"
-                : $"已添加 {Scripts.Count} 个项目";
+                ? Loc.Format("Scripts_BannerCountWithWarnings", Scripts.Count, warningCount)
+                : Loc.Format("Scripts_BannerCount", Scripts.Count);
     }
 
     [RelayCommand]
@@ -356,7 +380,7 @@ public partial class ScriptsViewModel : ViewModelBase
         {
             if (!project.Manifest.IsOkScript) return;
             if (PickFolderHandler is null) return;
-            var repoFolder = await PickFolderHandler($"选择 {project.Name} 的 git 仓库文件夹");
+            var repoFolder = await PickFolderHandler(Loc.Format("Scripts_PickGitFolder", project.Name));
             if (string.IsNullOrWhiteSpace(repoFolder)) return;
 
             var gitError = ManifestService.ValidateGitCheckout(repoFolder);
@@ -374,13 +398,13 @@ public partial class ScriptsViewModel : ViewModelBase
         if (option.Type == DownloadSourceType.Local)
         {
             if (PickFolderHandler is null) return;
-            var folder = await PickFolderHandler($"选择 {project.Name} 的安装文件夹");
+            var folder = await PickFolderHandler(Loc.Format("Scripts_PickInstallFolder", project.Name));
             if (string.IsNullOrWhiteSpace(folder)) return;
 
             var installDir = ManifestService.FindLocalInstallDirectory(project.Manifest, folder);
             if (installDir is null)
             {
-                SourceError = $"在「{folder}」中未找到 {project.Manifest.Executable}，请选择 {project.Name} 的安装文件夹。";
+                SourceError = Loc.Format("Scripts_LocalExeNotFound", folder, project.Manifest.Executable, project.Name);
                 return;
             }
 
@@ -403,7 +427,7 @@ public partial class ScriptsViewModel : ViewModelBase
     {
         _cdkPromptManifest = manifest;
         _cdkPromptAddsProject = addsProject;
-        CdkPromptProjectName = manifest.Name;
+        CdkPromptProjectName = manifest.GetLocalizedName();
         CdkInput = _appState.MirrorChyanCdk ?? string.Empty;
         IsCdkPromptOpen = true;
     }
@@ -479,7 +503,7 @@ public partial class ScriptsViewModel : ViewModelBase
             var result = await InstallOrUpdateHandler(item);
             if (!result.Succeeded)
             {
-                SourceError = result.Cancelled ? "已取消下载，可重新选择来源。" : $"下载安装失败: {result.Error}";
+                SourceError = result.Cancelled ? Loc.Get("Scripts_DownloadCancelledRetry") : Loc.Format("Scripts_DownloadFailedFmt", result.Error);
                 return;
             }
         }
@@ -525,25 +549,25 @@ public partial class ScriptsViewModel : ViewModelBase
             var unsafeReason = UninstallService.GetUnsafeReason(installDir, _paths);
             if (unsafeReason is not null)
             {
-                item.StatusMessage = $"无法卸载: {unsafeReason}";
+                item.StatusMessage = Loc.Format("Scripts_UninstallUnsafeFmt", unsafeReason);
                 return;
             }
 
-            message = $"将永久删除「{item.Name}」的安装文件夹及其中的所有文件（包括配置），且无法恢复：\n\n{installDir}";
+            message = Loc.Format("Scripts_UninstallConfirmFiles", item.Name, installDir);
         }
         else if (item.UsesGit)
         {
-            message = $"将从列表中移除「{item.Name}」。git 仓库中的文件不会被删除：\n\n{installDir}";
+            message = Loc.Format("Scripts_UninstallConfirmGit", item.Name, installDir);
         }
         else
         {
-            message = $"「{item.Name}」没有已安装的文件，将从列表中移除。";
+            message = Loc.Format("Scripts_UninstallConfirmNoFiles", item.Name);
         }
 
-        if (!await ConfirmHandler($"卸载 {item.Name}", message, "卸载")) return;
+        if (!await ConfirmHandler(Loc.Format("Scripts_UninstallDialogTitle", item.Name), message, Loc.Get("Scripts_Uninstall"))) return;
 
         item.RunState = ScriptRunState.Uninstalling;
-        item.StatusMessage = "正在删除安装文件...";
+        item.StatusMessage = Loc.Get("Scripts_DeletingFiles");
         try
         {
             if (hasFiles)
@@ -559,7 +583,7 @@ public partial class ScriptsViewModel : ViewModelBase
         {
             item.RefreshInstallStatus();
             item.RunState = ScriptRunState.Error;
-            item.StatusMessage = $"卸载失败: {ex.Message}（请确认程序已关闭）";
+            item.StatusMessage = Loc.Format("Scripts_UninstallFailedFmt", ex.Message);
             return;
         }
 
@@ -634,7 +658,7 @@ public partial class ScriptsViewModel : ViewModelBase
         await _stateStore.SaveAsync(_appState);
     }
 
-    /// <summary>Remembers the report of the project's latest run (shown by its 运行报告 button).</summary>
+    /// <summary>Remembers the report of the project's latest run (shown by its Run Report button).</summary>
     public async Task RecordReportAsync(ScriptItemViewModel item, string? reportPath)
     {
         if (string.IsNullOrWhiteSpace(reportPath)) return;
@@ -663,20 +687,20 @@ public partial class ScriptsViewModel : ViewModelBase
                         script.QueueStatus = QueueItemStatus.Succeeded;
                         script.RunState = ScriptRunState.Idle;
                         script.StatusMessage = item.IssueCount > 0
-                            ? $"今日 {timeText} 已完成（发现 {item.IssueCount} 个问题）"
-                            : $"今日 {timeText} 已完成";
+                            ? Loc.Format("Scripts_DailyCompletedIssues", timeText, item.IssueCount)
+                            : Loc.Format("Scripts_DailyCompleted", timeText);
                         break;
                     case RunHistoryItemStatus.Failed:
                         script.QueueStatus = QueueItemStatus.Failed;
                         script.RunState = ScriptRunState.Error;
                         script.StatusMessage = string.IsNullOrWhiteSpace(item.ErrorMessage)
-                            ? $"今日 {timeText} 失败（退出码 {item.ExitCode}）"
-                            : $"今日 {timeText} 失败: {item.ErrorMessage}";
+                            ? Loc.Format("Scripts_DailyFailedCode", timeText, item.ExitCode)
+                            : Loc.Format("Scripts_DailyFailedMsg", timeText, item.ErrorMessage);
                         break;
                     case RunHistoryItemStatus.Cancelled:
                         script.QueueStatus = QueueItemStatus.Cancelled;
                         script.RunState = ScriptRunState.Idle;
-                        script.StatusMessage = $"今日 {timeText} 已停止";
+                        script.StatusMessage = Loc.Format("Scripts_DailyStopped", timeText);
                         break;
                 }
             }
@@ -685,7 +709,7 @@ public partial class ScriptsViewModel : ViewModelBase
                 script.QueueStatus = null;
                 if (script.RunState == ScriptRunState.Error)
                     script.RunState = ScriptRunState.Idle;
-                script.StatusMessage = "就绪";
+                script.StatusMessage = Loc.Get("Common_Ready");
             }
         }
     }
@@ -700,7 +724,7 @@ public partial class ScriptsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            item.StatusMessage = $"无法打开运行报告: {ex.Message}";
+            item.StatusMessage = Loc.Format("Scripts_OpenReportFailed", ex.Message);
         }
     }
 

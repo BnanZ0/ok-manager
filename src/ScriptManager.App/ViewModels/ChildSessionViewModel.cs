@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
 
@@ -10,6 +11,7 @@ public partial class ChildSessionViewModel : ViewModelBase
 {
     private readonly StateStoreService _stateStore;
     private readonly AppState _appState;
+    private ChildSessionEnvironmentStatus? _lastEnvStatus;
     private bool _suppressSave;
 
     public ChildSessionViewModel(StateStoreService stateStore, AppState appState)
@@ -17,16 +19,24 @@ public partial class ChildSessionViewModel : ViewModelBase
         _stateStore = stateStore;
         _appState = appState;
 
-        ResolutionPresets = new ObservableCollection<ChildSessionResolutionPreset>
-        {
-            new("1920 x 1080（全高清）", 1920, 1080),
-            new("1600 x 900", 1600, 900),
-            new("1280 x 720（标清）", 1280, 720),
-            new("2560 x 1440（2K）", 2560, 1440),
-            new("跟随主显示器", 0, 0, MatchPrimary: true)
-        };
-
+        ResolutionPresets = new ObservableCollection<ChildSessionResolutionPreset>();
+        PopulateResolutionPresets();
         _selectedResolution = ResolvePresetFromState(appState);
+
+        _termServiceStatus = Loc.Get("Child_NotChecked");
+        _scheduleServiceStatus = Loc.Get("Child_NotChecked");
+        _activeSessionDisplay = Loc.Get("Common_None");
+        _statusMessage = Loc.Get("Child_InitialStatus");
+    }
+
+    private void PopulateResolutionPresets()
+    {
+        ResolutionPresets.Clear();
+        ResolutionPresets.Add(new(Loc.Get("Child_Res1080p"), 1920, 1080));
+        ResolutionPresets.Add(new("1600 x 900", 1600, 900));
+        ResolutionPresets.Add(new(Loc.Get("Child_Res720p"), 1280, 720));
+        ResolutionPresets.Add(new(Loc.Get("Child_Res1440p"), 2560, 1440));
+        ResolutionPresets.Add(new(Loc.Get("Child_ResMatchPrimary"), 0, 0, MatchPrimary: true));
     }
 
     private ChildSessionResolutionPreset ResolvePresetFromState(AppState state)
@@ -46,6 +56,40 @@ public partial class ChildSessionViewModel : ViewModelBase
         finally
         {
             _suppressSave = false;
+        }
+    }
+
+    public void RefreshLocalization()
+    {
+        _suppressSave = true;
+        try
+        {
+            PopulateResolutionPresets();
+            SelectedResolution = ResolvePresetFromState(_appState);
+        }
+        finally
+        {
+            _suppressSave = false;
+        }
+
+        OnPropertyChanged(nameof(IsWindows64BitDisplay));
+        OnPropertyChanged(nameof(IsChildSessionsEnabledDisplay));
+        OnPropertyChanged(nameof(IsAgentConnectedDisplay));
+        OnPropertyChanged(nameof(ConnectionStatusText));
+
+        if (_lastEnvStatus is { } status)
+        {
+            ActiveSessionDisplay = status.ActiveChildSessionId.HasValue
+                ? Loc.Format("Child_SessionIdFmt", status.ActiveChildSessionId.Value)
+                : Loc.Get("Common_None");
+            StatusMessage = status.IsReady ? Loc.Get("Child_EnvReady") : Loc.Get("Child_EnvNotReady");
+        }
+        else
+        {
+            TermServiceStatus = Loc.Get("Child_NotChecked");
+            ScheduleServiceStatus = Loc.Get("Child_NotChecked");
+            ActiveSessionDisplay = Loc.Get("Common_None");
+            StatusMessage = Loc.Get("Child_InitialStatus");
         }
     }
 
@@ -77,19 +121,19 @@ public partial class ChildSessionViewModel : ViewModelBase
     private bool _isChildSessionsEnabled;
 
     [ObservableProperty]
-    private string _termServiceStatus = "未检测";
+    private string _termServiceStatus;
 
     [ObservableProperty]
     private bool _isTermServiceRunning;
 
     [ObservableProperty]
-    private string _scheduleServiceStatus = "未检测";
+    private string _scheduleServiceStatus;
 
     [ObservableProperty]
     private bool _isScheduleServiceRunning;
 
     [ObservableProperty]
-    private string _activeSessionDisplay = "无";
+    private string _activeSessionDisplay;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAgentConnectedDisplay))]
@@ -99,22 +143,22 @@ public partial class ChildSessionViewModel : ViewModelBase
     private bool _isEnvironmentReady;
 
     [ObservableProperty]
-    private string _statusMessage = "请点击“检测环境”查看子会话就绪状态。";
+    private string _statusMessage;
 
     public bool IsConnected => ConnectionState == ChildSessionConnectionState.Connected;
     public bool CanConnect => ConnectionState is ChildSessionConnectionState.Disconnected or ChildSessionConnectionState.Error;
     public bool CanDisconnect => ConnectionState is ChildSessionConnectionState.Connected or ChildSessionConnectionState.Connecting;
 
-    public string IsWindows64BitDisplay => IsWindows64Bit ? "是（64位）" : "否";
-    public string IsChildSessionsEnabledDisplay => IsChildSessionsEnabled ? "已启用" : "未启用";
-    public string IsAgentConnectedDisplay => IsAgentConnected ? "已连接" : "未连接";
+    public string IsWindows64BitDisplay => IsWindows64Bit ? Loc.Get("Common_Yes64Bit") : Loc.Get("Common_No");
+    public string IsChildSessionsEnabledDisplay => IsChildSessionsEnabled ? Loc.Get("Common_Enabled") : Loc.Get("Common_Disabled");
+    public string IsAgentConnectedDisplay => IsAgentConnected ? Loc.Get("Common_Connected") : Loc.Get("Common_Disconnected");
 
     public string ConnectionStatusText => ConnectionState switch
     {
-        ChildSessionConnectionState.Connected => "已连接",
-        ChildSessionConnectionState.Connecting => "连接中...",
-        ChildSessionConnectionState.Error => "连接出错",
-        _ => "未连接"
+        ChildSessionConnectionState.Connected => Loc.Get("Common_Connected"),
+        ChildSessionConnectionState.Connecting => Loc.Get("Common_Connecting"),
+        ChildSessionConnectionState.Error => Loc.Get("Common_ConnectionError"),
+        _ => Loc.Get("Common_Disconnected")
     };
 
     public Func<Task>? CheckEnvironmentHandler { get; set; }
@@ -137,6 +181,7 @@ public partial class ChildSessionViewModel : ViewModelBase
 
     public void ApplyEnvironmentStatus(ChildSessionEnvironmentStatus status)
     {
+        _lastEnvStatus = status;
         IsWindows64Bit = status.IsWindows64Bit;
         IsAdministrator = status.IsAdministrator;
         IsChildSessionsEnabled = status.IsChildSessionsEnabled;
@@ -145,8 +190,8 @@ public partial class ChildSessionViewModel : ViewModelBase
         ScheduleServiceStatus = status.ScheduleServiceStatus;
         IsScheduleServiceRunning = status.IsScheduleServiceRunning;
         ActiveSessionDisplay = status.ActiveChildSessionId.HasValue
-            ? $"会话 #{status.ActiveChildSessionId.Value}"
-            : "无";
+            ? Loc.Format("Child_SessionIdFmt", status.ActiveChildSessionId.Value)
+            : Loc.Get("Common_None");
         IsAgentConnected = status.IsAgentConnected;
         IsEnvironmentReady = status.IsReady;
 
@@ -157,8 +202,8 @@ public partial class ChildSessionViewModel : ViewModelBase
         }
 
         StatusMessage = status.IsReady
-            ? "环境检测通过，可以连接 Windows 子会话。"
-            : "环境未就绪，请点击右上角“一键修复”。";
+            ? Loc.Get("Child_EnvReady")
+            : Loc.Get("Child_EnvNotReady");
     }
 
     [RelayCommand]

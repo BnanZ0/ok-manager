@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ScriptManager.App.ViewModels"
              xmlns:models="using:ScriptManager.Core.Models"
+             xmlns:loc="using:ScriptManager.Core.Localization"
              x:Class="ScriptManager.App.Views.LogsView"
              x:DataType="vm:LogsViewModel">
 
@@ -9,36 +10,36 @@
         <StackPanel DockPanel.Dock="Top" Spacing="12" Margin="0,0,0,12">
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Spacing="4">
-                    <TextBlock Text="实时日志" Classes="page-title" />
-                    <TextBlock Text="实时输出标准输出与错误日志，并按天自动保存到本地文件。" Classes="muted" />
+                    <TextBlock Text="{Binding [Logs_Title], Source={x:Static loc:Loc.Instance}}" Classes="page-title" />
+                    <TextBlock Text="{Binding [Logs_Subtitle], Source={x:Static loc:Loc.Instance}}" Classes="muted" />
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button Content="清空视图" Command="{Binding ClearLogsCommand}" />
-                    <Button Content="打开日志目录" Command="{Binding OpenLogsFolderCommand}" />
+                    <Button Content="{Binding [Logs_ClearView], Source={x:Static loc:Loc.Instance}}" Command="{Binding ClearLogsCommand}" />
+                    <Button Content="{Binding [Logs_OpenFolder], Source={x:Static loc:Loc.Instance}}" Command="{Binding OpenLogsFolderCommand}" />
                 </StackPanel>
             </Grid>
 
             <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="脚本:" VerticalAlignment="Center" Classes="muted" />
+                    <TextBlock Text="{Binding [Logs_ScriptLabel], Source={x:Static loc:Loc.Instance}}" VerticalAlignment="Center" Classes="muted" />
                     <ComboBox Width="160"
                               ItemsSource="{Binding AvailableScriptFilters}"
                               SelectedItem="{Binding SelectedScriptFilter}" />
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="级别:" VerticalAlignment="Center" Classes="muted" />
+                    <TextBlock Text="{Binding [Logs_LevelLabel], Source={x:Static loc:Loc.Instance}}" VerticalAlignment="Center" Classes="muted" />
                     <ComboBox Width="120"
                               ItemsSource="{Binding AvailableLevelFilters}"
                               SelectedItem="{Binding SelectedLevelFilter}" />
                 </StackPanel>
 
                 <TextBox Width="240"
-                         PlaceholderText="搜索日志关键词..."
+                         PlaceholderText="{Binding [Logs_SearchPlaceholder], Source={x:Static loc:Loc.Instance}}"
                          Text="{Binding SearchText}" />
 
-                <CheckBox Content="自动滚动" IsChecked="{Binding AutoScroll}" VerticalAlignment="Center" />
+                <CheckBox Content="{Binding [Logs_AutoScroll], Source={x:Static loc:Loc.Instance}}" IsChecked="{Binding AutoScroll}" VerticalAlignment="Center" />
             </WrapPanel>
         </StackPanel>
 

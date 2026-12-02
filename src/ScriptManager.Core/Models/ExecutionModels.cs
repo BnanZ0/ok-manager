@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using ScriptManager.Core.Localization;
 
 namespace ScriptManager.Core.Models;
 
@@ -43,11 +44,11 @@ public sealed record ExecutionTarget(
 
     public string DisplayName => Kind == ExecutionTargetKind.Emulator && EmulatorInstance is not null
         ? $"{EmulatorInstance.BrandName} #{EmulatorInstance.Index}（{EmulatorInstance.Name}）"
-        : SessionMode == ExecutionSessionMode.ChildSession ? "子会话" : "主桌面";
+        : SessionMode == ExecutionSessionMode.ChildSession ? Loc.Get("Common_ChildSession") : Loc.Get("Common_MainDesktop");
 
     public string ShortDisplayName => Kind == ExecutionTargetKind.Emulator && EmulatorInstance is not null
         ? $"{EmulatorInstance.BrandName} #{EmulatorInstance.Index}"
-        : SessionMode == ExecutionSessionMode.ChildSession ? "子会话" : "主桌面";
+        : SessionMode == ExecutionSessionMode.ChildSession ? Loc.Get("Common_ChildSession") : Loc.Get("Common_MainDesktop");
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

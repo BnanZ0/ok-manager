@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
 
@@ -26,7 +27,7 @@ public sealed partial class RunHistoryItemViewModel : ViewModelBase
     public string DurationText => FormatDuration(_item.EndedAt - _item.StartedAt);
     public int IssueCount => _item.IssueCount;
     public bool HasIssues => _item.IssueCount > 0;
-    public string IssueBadgeText => _item.IssueCount > 0 ? $"发现 {_item.IssueCount} 个问题" : "无问题";
+    public string IssueBadgeText => _item.IssueCount > 0 ? Loc.Format("Reports_IssueFound", _item.IssueCount) : Loc.Get("Reports_NoIssues");
     public string? ErrorMessage => _item.ErrorMessage;
     public bool HasErrorMessage => !string.IsNullOrWhiteSpace(_item.ErrorMessage);
     public string? ReportPath => _item.ReportPath;
@@ -38,20 +39,20 @@ public sealed partial class RunHistoryItemViewModel : ViewModelBase
 
     public string StatusText => _item.Status switch
     {
-        RunHistoryItemStatus.Succeeded => "成功",
-        RunHistoryItemStatus.Failed => "失败",
-        RunHistoryItemStatus.Cancelled => "已取消",
-        _ => "未知"
+        RunHistoryItemStatus.Succeeded => Loc.Get("Reports_ItemSucceeded"),
+        RunHistoryItemStatus.Failed => Loc.Get("Reports_ItemFailed"),
+        RunHistoryItemStatus.Cancelled => Loc.Get("Reports_ItemCancelled"),
+        _ => Loc.Get("Common_Unknown")
     };
 
     public static string FormatDuration(TimeSpan duration)
     {
         if (duration < TimeSpan.Zero) duration = TimeSpan.Zero;
         if (duration.TotalHours >= 1)
-            return $"{(int)duration.TotalHours} 小时 {duration.Minutes} 分 {duration.Seconds} 秒";
+            return Loc.Format("Reports_DurationHms", (int)duration.TotalHours, duration.Minutes, duration.Seconds);
         if (duration.TotalMinutes >= 1)
-            return $"{duration.Minutes} 分 {duration.Seconds} 秒";
-        return $"{Math.Max(0, (int)Math.Round(duration.TotalSeconds))} 秒";
+            return Loc.Format("Reports_DurationMs", duration.Minutes, duration.Seconds);
+        return Loc.Format("Reports_DurationS", Math.Max(0, (int)Math.Round(duration.TotalSeconds)));
     }
 }
 
@@ -74,15 +75,15 @@ public sealed partial class RunHistoryEntryViewModel : ViewModelBase
     private bool _isExpanded;
 
     public string ExpandChevron => IsExpanded ? "▾" : "▸";
-    public string ExpandButtonText => IsExpanded ? "收起" : "展开详情";
+    public string ExpandButtonText => IsExpanded ? Loc.Get("Reports_Collapse") : Loc.Get("Reports_Expand");
 
-    public string RunTypeText => Entry.IsQueueRun ? "队列运行" : "单项运行";
+    public string RunTypeText => Entry.IsQueueRun ? Loc.Get("Reports_QueueRun") : Loc.Get("Reports_SingleRun");
 
     public string TitleText => Entry.IsQueueRun
-        ? $"队列运行 · {Entry.Items.Count} 个项目"
+        ? Loc.Format("Reports_QueueRunTitle", Entry.Items.Count)
         : Entry.Items.Count == 1
             ? Entry.Items[0].ScriptName
-            : "单项运行";
+            : Loc.Get("Reports_SingleRun");
 
     public string AppsPreviewText => Entry.Items.Count == 0
         ? string.Empty
@@ -100,11 +101,11 @@ public sealed partial class RunHistoryEntryViewModel : ViewModelBase
 
     public string OutcomeBadgeText => Entry.Outcome switch
     {
-        RunHistoryOutcome.Succeeded => "已完成",
-        RunHistoryOutcome.PartialFailed => "部分失败",
-        RunHistoryOutcome.Failed => "失败",
-        RunHistoryOutcome.Cancelled => "已停止",
-        _ => "未知"
+        RunHistoryOutcome.Succeeded => Loc.Get("Reports_OutcomeSucceeded"),
+        RunHistoryOutcome.PartialFailed => Loc.Get("Reports_OutcomePartialFailed"),
+        RunHistoryOutcome.Failed => Loc.Get("Reports_OutcomeFailed"),
+        RunHistoryOutcome.Cancelled => Loc.Get("Reports_OutcomeCancelled"),
+        _ => Loc.Get("Common_Unknown")
     };
 
     [RelayCommand]
@@ -130,10 +131,10 @@ public sealed class ReportDayGroupViewModel : ViewModelBase
         var ok = runs.Count(r => r.IsSucceeded);
         var fail = runs.Count(r => r.IsFailed);
         var stop = runs.Count(r => r.IsCancelled);
-        var parts = new List<string> { $"{runs.Count} 次运行" };
-        if (ok > 0) parts.Add($"{ok} 成功");
-        if (fail > 0) parts.Add($"{fail} 失败");
-        if (stop > 0) parts.Add($"{stop} 已停止");
+        var parts = new List<string> { Loc.Format("Reports_DayRuns", runs.Count) };
+        if (ok > 0) parts.Add(Loc.Format("Reports_DayOk", ok));
+        if (fail > 0) parts.Add(Loc.Format("Reports_DayFail", fail));
+        if (stop > 0) parts.Add(Loc.Format("Reports_DayStop", stop));
         SummaryText = string.Join(" · ", parts);
     }
 }
@@ -165,8 +166,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         {
             var resetText = DailyResetSchedule.FormatResetHour(_resetHourProvider());
             return TotalRunCount == 0
-                ? $"每天 {resetText} 刷新日期，保留最近 7 天的运行记录，运行后可在此查看每次运行的汇总与各项目报告。"
-                : $"最近 7 天共 {TotalRunCount} 次运行（每天 {resetText} 刷新日期），点击任意一次运行可展开查看各项目报告。";
+                ? Loc.Format("Reports_SubtitleEmpty", resetText)
+                : Loc.Format("Reports_SubtitleCount", TotalRunCount, resetText);
         }
     }
 
@@ -175,6 +176,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
 
     /// <summary>Raised on the UI thread whenever run history is loaded or updated.</summary>
     public event Action<IReadOnlyList<RunHistoryEntry>>? HistoryUpdated;
+
+    public void RefreshLocalization() => Regroup();
 
     [RelayCommand]
     public async Task RefreshAsync()
@@ -264,7 +267,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
     {
         if (item?.ReportPath is not { } path || !File.Exists(path))
         {
-            StatusMessage = "未找到该项目的运行报告文件（可能已被清理或未开启报告）。";
+            StatusMessage = Loc.Get("Reports_FileNotFound");
             return;
         }
 
@@ -275,7 +278,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            StatusMessage = $"无法打开运行报告: {ex.Message}";
+            StatusMessage = Loc.Format("Reports_OpenFailed", ex.Message);
         }
     }
 
@@ -290,7 +293,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            StatusMessage = $"无法打开报告目录: {ex.Message}";
+            StatusMessage = Loc.Format("Reports_OpenFolderFailed", ex.Message);
         }
     }
 }

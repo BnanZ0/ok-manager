@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ScriptManager.App.ViewModels"
+             xmlns:loc="using:ScriptManager.Core.Localization"
              x:Class="ScriptManager.App.Views.EmulatorView"
              x:DataType="vm:EmulatorViewModel">
 
@@ -9,12 +10,12 @@
             <!-- 页头 -->
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Spacing="4">
-                    <TextBlock Text="模拟器管理" Classes="page-title" />
+                    <TextBlock Text="{Binding [Emulator_Title], Source={x:Static loc:Loc.Instance}}" Classes="page-title" />
                     <TextBlock Text="{Binding StatusMessage}" Classes="muted" TextWrapping="Wrap" />
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button Content="扫描刷新"
+                    <Button Content="{Binding [Emulator_ScanRefresh], Source={x:Static loc:Loc.Instance}}"
                             Classes="accent"
                             Command="{Binding RefreshCommand}"
                             IsEnabled="{Binding CanRefresh}" />
@@ -24,9 +25,9 @@
             <!-- 模拟器实例列表 -->
             <Border Classes="card">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="模拟器实例" Classes="section-title" />
+                    <TextBlock Text="{Binding [Emulator_InstancesTitle], Source={x:Static loc:Loc.Instance}}" Classes="section-title" />
 
-                    <TextBlock Text="未检测到模拟器实例。安装 MuMu 模拟器或雷电模拟器后点击右上角「扫描刷新」。"
+                    <TextBlock Text="{Binding [Emulator_EmptyHint], Source={x:Static loc:Loc.Instance}}"
                                Classes="muted"
                                TextWrapping="Wrap"
                                IsVisible="{Binding ShowEmptyInstancesHint}" />
@@ -61,7 +62,7 @@
                                                     <Run Text="{Binding AdbAddress}" />
                                                 </TextBlock>
                                                 <TextBlock Classes="muted" IsVisible="{Binding HasResolution}">
-                                                    <Run Text="分辨率: " />
+                                                    <Run Text="{Binding [Emulator_ResolutionPrefix], Source={x:Static loc:Loc.Instance}}" />
                                                     <Run Text="{Binding ResolutionText}" />
                                                 </TextBlock>
                                             </StackPanel>
@@ -74,11 +75,11 @@
                                         </StackPanel>
 
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                            <Button Content="启动"
+                                            <Button Content="{Binding [Common_Start], Source={x:Static loc:Loc.Instance}}"
                                                     Classes="accent"
                                                     Command="{Binding StartCommand}"
                                                     IsEnabled="{Binding CanStart}" />
-                                            <Button Content="停止"
+                                            <Button Content="{Binding [Common_Stop], Source={x:Static loc:Loc.Instance}}"
                                                     Command="{Binding StopCommand}"
                                                     IsEnabled="{Binding CanStop}" />
                                         </StackPanel>

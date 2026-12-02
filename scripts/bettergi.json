@@ -2,6 +2,14 @@
   "id": "bettergi",
   "name": "BetterGI（更好的原神）",
   "description": "原神自动化工具，启动打开图形界面（需在其中配置一条龙及完成后退出），队列中自动运行一条龙，支持在隔离的 Windows 子会话中后台运行。",
+  "nameI18n": {
+    "en": "BetterGI (Genshin Impact)",
+    "zh-Hant": "BetterGI（更好的原神）"
+  },
+  "descriptionI18n": {
+    "en": "Genshin Impact automation tool. Start opens the GUI (configure One-Dragon and exit-on-finish there); queue runs One-Dragon automatically. Supports Windows Child Session isolation.",
+    "zh-Hant": "原神自動化工具，啟動開啟圖形介面（需在其中設定一條龍及完成後退出），佇列中自動執行一條龍，支援在隔離的 Windows 子工作階段中背景執行。"
+  },
   "category": "游戏自动化",
   "icon": "icons/bettergi.png",
   "homepageUrl": "https://github.com/babalae/better-genshin-impact",
@@ -30,7 +38,9 @@
   "queueExecutable": "BetterGI.exe",
   "queueArguments": "startOneDragon",
   "workingDirectory": "",
-  "gameWindow": { "process": "YuanShen.exe" },
+  "gameWindow": {
+    "process": "YuanShen.exe"
+  },
   "requiresAdmin": true,
   "supportsChildSession": true,
   "defaultSessionMode": "ChildSession"

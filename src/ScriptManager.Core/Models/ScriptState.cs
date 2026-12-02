@@ -56,6 +56,7 @@ public sealed class InstalledScriptState
 public sealed class AppState
 {
     public string ThemePreference { get; set; } = "Default";
+    public string LanguagePreference { get; set; } = "System";
     public int ChildSessionWidth { get; set; } = 1920;
     public int ChildSessionHeight { get; set; } = 1080;
     public bool ChildSessionMatchPrimary { get; set; }
@@ -98,6 +99,7 @@ public sealed class AppState
     public void CopyFrom(AppState source)
     {
         ThemePreference = source.ThemePreference;
+        LanguagePreference = string.IsNullOrWhiteSpace(source.LanguagePreference) ? "System" : source.LanguagePreference;
         ChildSessionWidth = source.ChildSessionWidth;
         ChildSessionHeight = source.ChildSessionHeight;
         ChildSessionMatchPrimary = source.ChildSessionMatchPrimary;

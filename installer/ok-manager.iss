@@ -50,21 +50,41 @@ WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
 
-; The Simplified Chinese translation is not part of every Inno Setup install (it was long "unofficial"),
-; so use it from wherever it is and fall back to English only.
+; The Simplified / Traditional Chinese translations are not part of every Inno Setup install,
+; so use them from wherever they exist and fall back to English.
 #if FileExists(AddBackslash(CompilerPath) + "Languages\ChineseSimplified.isl")
-  #define ChineseIsl "compiler:Languages\ChineseSimplified.isl"
+  #define ChineseSimplifiedIsl "compiler:Languages\ChineseSimplified.isl"
 #elif FileExists(AddBackslash(CompilerPath) + "Languages\Unofficial\ChineseSimplified.isl")
-  #define ChineseIsl "compiler:Languages\Unofficial\ChineseSimplified.isl"
+  #define ChineseSimplifiedIsl "compiler:Languages\Unofficial\ChineseSimplified.isl"
 #elif FileExists(AddBackslash(SourcePath) + "ChineseSimplified.isl")
-  #define ChineseIsl AddBackslash(SourcePath) + "ChineseSimplified.isl"
+  #define ChineseSimplifiedIsl AddBackslash(SourcePath) + "ChineseSimplified.isl"
+#endif
+
+#if FileExists(AddBackslash(CompilerPath) + "Languages\ChineseTraditional.isl")
+  #define ChineseTraditionalIsl "compiler:Languages\ChineseTraditional.isl"
+#elif FileExists(AddBackslash(CompilerPath) + "Languages\Unofficial\ChineseTraditional.isl")
+  #define ChineseTraditionalIsl "compiler:Languages\Unofficial\ChineseTraditional.isl"
+#elif FileExists(AddBackslash(SourcePath) + "ChineseTraditional.isl")
+  #define ChineseTraditionalIsl AddBackslash(SourcePath) + "ChineseTraditional.isl"
 #endif
 
 [Languages]
-#ifdef ChineseIsl
-Name: "chinesesimplified"; MessagesFile: "{#ChineseIsl}"
+#ifdef ChineseSimplifiedIsl
+Name: "chinesesimplified"; MessagesFile: "{#ChineseSimplifiedIsl}"
+#endif
+#ifdef ChineseTraditionalIsl
+Name: "chinesetraditional"; MessagesFile: "{#ChineseTraditionalIsl}"
 #endif
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+english.LocalizedAppName=OK-Manager
+#ifdef ChineseSimplifiedIsl
+chinesesimplified.LocalizedAppName=OK脚本管理器
+#endif
+#ifdef ChineseTraditionalIsl
+chinesetraditional.LocalizedAppName=OK腳本管理器
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -73,11 +93,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\{cm:LocalizedAppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
+Name: "{autodesktop}\{cm:LocalizedAppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent shellexec
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{cm:LocalizedAppName}}"; Flags: nowait postinstall skipifsilent shellexec
 
 [UninstallDelete]
 ; Leftovers of in-app updates. User data (installed\, downloads\, logs\, state.json) is kept.

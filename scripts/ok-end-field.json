@@ -2,6 +2,14 @@
   "id": "ok-end-field",
   "name": "OK-EndField（明日方舟：终末地自动化）",
   "description": "明日方舟：终末地后台自动化工具，支持在隔离的 Windows 子会话中后台运行。",
+  "nameI18n": {
+    "en": "OK-EndField (Arknights: Endfield)",
+    "zh-Hant": "OK-EndField（明日方舟：終末地自動化）"
+  },
+  "descriptionI18n": {
+    "en": "Background automation tool for Arknights: Endfield. Supports Windows Child Session isolation.",
+    "zh-Hant": "明日方舟：終末地背景自動化工具，支援在隔離的 Windows 子工作階段中背景執行。"
+  },
   "category": "游戏自动化",
   "icon": "icons/ok-end-field.png",
   "homepageUrl": "https://github.com/AliceJump/ok-end-field",
@@ -27,7 +35,9 @@
   "workingDirectory": "",
   "outputEncoding": "utf-8",
   "isOkScript": true,
-  "gameWindow": { "process": "Endfield.exe" },
+  "gameWindow": {
+    "process": "Endfield.exe"
+  },
   "requiresAdmin": true,
   "supportsChildSession": true,
   "defaultSessionMode": "ChildSession"

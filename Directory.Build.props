@@ -6,7 +6,7 @@
     <Product>OK-Manager</Product>
     <Company>ok-oldking</Company>
     <Copyright>Copyright © ok-oldking</Copyright>
-    <!-- The UI is Chinese only: skip the other satellite resource languages of WinForms and other packages. -->
-    <SatelliteResourceLanguages>zh-Hans;zh-Hant</SatelliteResourceLanguages>
+    <!-- Supported UI languages: English, Simplified Chinese, Traditional Chinese. -->
+    <SatelliteResourceLanguages>en;zh-Hans;zh-Hant</SatelliteResourceLanguages>
   </PropertyGroup>
 </Project>

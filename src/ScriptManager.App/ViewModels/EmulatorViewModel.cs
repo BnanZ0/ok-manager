@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
 
@@ -69,13 +70,18 @@ public sealed partial class EmulatorInstanceItemViewModel : ViewModelBase
 
     public string StatusText => Status switch
     {
-        EmulatorInstanceStatus.Online => "运行中",
-        EmulatorInstanceStatus.Starting => "启动中...",
-        EmulatorInstanceStatus.Stopping => "停止中...",
-        EmulatorInstanceStatus.Offline => "已停止",
-        EmulatorInstanceStatus.Error => "异常",
-        _ => "未知"
+        EmulatorInstanceStatus.Online => Loc.Get("Emulator_StatusOnline"),
+        EmulatorInstanceStatus.Starting => Loc.Get("Emulator_StatusStarting"),
+        EmulatorInstanceStatus.Stopping => Loc.Get("Emulator_StatusStopping"),
+        EmulatorInstanceStatus.Offline => Loc.Get("Emulator_StatusOffline"),
+        EmulatorInstanceStatus.Error => Loc.Get("Emulator_StatusError"),
+        _ => Loc.Get("Common_Unknown")
     };
+
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(StatusText));
+    }
 
     public void UpdateFrom(EmulatorInstanceInfo info)
     {
@@ -99,7 +105,7 @@ public sealed partial class EmulatorInstanceItemViewModel : ViewModelBase
         IsBusy = true;
         ErrorMessage = null;
         Status = EmulatorInstanceStatus.Starting;
-        _setStatusBar?.Invoke($"正在启动 {BrandName} 实例 #{Index}（{Name}）...");
+        _setStatusBar?.Invoke(Loc.Format("Emulator_StartingInstance", BrandName, Index, Name));
 
         try
         {
@@ -110,13 +116,13 @@ public sealed partial class EmulatorInstanceItemViewModel : ViewModelBase
             Name = updated.Name;
             AdbAddress = updated.AdbAddress;
             Status = updated.Status;
-            _setStatusBar?.Invoke($"{BrandName} 实例 #{Index}（{Name}）已启动。");
+            _setStatusBar?.Invoke(Loc.Format("Emulator_StartedInstance", BrandName, Index, Name));
         }
         catch (Exception ex)
         {
             ErrorMessage = ex.Message;
             Status = EmulatorInstanceStatus.Error;
-            _setStatusBar?.Invoke($"启动 {BrandName} 实例 #{Index} 失败: {ex.Message}");
+            _setStatusBar?.Invoke(Loc.Format("Emulator_StartFailed", BrandName, Index, ex.Message));
         }
         finally
         {
@@ -132,7 +138,7 @@ public sealed partial class EmulatorInstanceItemViewModel : ViewModelBase
         IsBusy = true;
         ErrorMessage = null;
         Status = EmulatorInstanceStatus.Stopping;
-        _setStatusBar?.Invoke($"正在停止 {BrandName} 实例 #{Index}（{Name}）...");
+        _setStatusBar?.Invoke(Loc.Format("Emulator_StoppingInstance", BrandName, Index, Name));
 
         try
         {
@@ -143,13 +149,13 @@ public sealed partial class EmulatorInstanceItemViewModel : ViewModelBase
             Name = updated.Name;
             AdbAddress = updated.AdbAddress;
             Status = updated.Status;
-            _setStatusBar?.Invoke($"{BrandName} 实例 #{Index}（{Name}）已停止。");
+            _setStatusBar?.Invoke(Loc.Format("Emulator_StoppedInstance", BrandName, Index, Name));
         }
         catch (Exception ex)
         {
             ErrorMessage = ex.Message;
             Status = EmulatorInstanceStatus.Error;
-            _setStatusBar?.Invoke($"停止 {BrandName} 实例 #{Index} 失败: {ex.Message}");
+            _setStatusBar?.Invoke(Loc.Format("Emulator_StopFailed", BrandName, Index, ex.Message));
         }
         finally
         {
@@ -162,16 +168,42 @@ public sealed partial class EmulatorViewModel : ViewModelBase
 {
     private readonly EmulatorManagerService _manager;
     private readonly Action<string>? _setStatusBar;
+    private bool _hasScanned;
 
     public EmulatorViewModel(EmulatorManagerService manager, Action<string>? setStatusBar = null)
     {
         _manager = manager;
         _setStatusBar = setStatusBar;
+        _statusMessage = Loc.Get("Emulator_InitialStatus");
     }
 
     public ObservableCollection<EmulatorInstanceItemViewModel> Instances { get; } = new();
 
     public event Action<IReadOnlyList<EmulatorInstanceInfo>>? InstancesUpdated;
+
+    public void RefreshLocalization()
+    {
+        foreach (var inst in Instances)
+        {
+            inst.RefreshLocalization();
+        }
+
+        if (IsScanning)
+        {
+            StatusMessage = Loc.Get("Emulator_Scanning");
+        }
+        else if (!_hasScanned)
+        {
+            StatusMessage = Loc.Get("Emulator_InitialStatus");
+        }
+        else
+        {
+            var runningCount = Instances.Count(i => i.IsRunning);
+            StatusMessage = Instances.Count == 0
+                ? Loc.Get("Emulator_NoneDetected")
+                : Loc.Format("Emulator_DetectedCount", Instances.Count, runningCount);
+        }
+    }
 
     public void UpdateInstanceInfo(EmulatorInstanceInfo updated)
     {
@@ -186,7 +218,7 @@ public sealed partial class EmulatorViewModel : ViewModelBase
     private bool _isScanning;
 
     [ObservableProperty]
-    private string _statusMessage = "点击「扫描刷新」自动识别本机模拟器实例。";
+    private string _statusMessage;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowEmptyInstancesHint))]
@@ -201,7 +233,7 @@ public sealed partial class EmulatorViewModel : ViewModelBase
         if (IsScanning) return;
 
         IsScanning = true;
-        StatusMessage = "正在扫描本机模拟器实例...";
+        StatusMessage = Loc.Get("Emulator_Scanning");
         OnPropertyChanged(nameof(ShowEmptyInstancesHint));
 
         try
@@ -232,18 +264,19 @@ public sealed partial class EmulatorViewModel : ViewModelBase
                 }
             }
 
+            _hasScanned = true;
             HasInstances = Instances.Count > 0;
             InstancesUpdated?.Invoke(Instances.Select(i => i.Info).ToList());
 
             var runningCount = Instances.Count(i => i.IsRunning);
             StatusMessage = Instances.Count == 0
-                ? "未检测到模拟器实例（支持 MuMu、雷电模拟器）。"
-                : $"共识别 {Instances.Count} 个实例（{runningCount} 个运行中）。";
+                ? Loc.Get("Emulator_NoneDetected")
+                : Loc.Format("Emulator_DetectedCount", Instances.Count, runningCount);
             _setStatusBar?.Invoke(StatusMessage);
         }
         catch (Exception ex)
         {
-            StatusMessage = $"扫描模拟器实例失败: {ex.Message}";
+            StatusMessage = Loc.Format("Emulator_ScanFailed", ex.Message);
             _setStatusBar?.Invoke(StatusMessage);
         }
         finally

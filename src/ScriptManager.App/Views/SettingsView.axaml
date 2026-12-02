@@ -1,27 +1,28 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ScriptManager.App.ViewModels"
+             xmlns:loc="using:ScriptManager.Core.Localization"
              x:Class="ScriptManager.App.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
 
     <ScrollViewer Padding="24,20">
         <StackPanel Spacing="16" MaxWidth="720" HorizontalAlignment="Left">
             <StackPanel Spacing="4">
-                <TextBlock Text="设置" Classes="page-title" />
-                <TextBlock Text="全局设置，适用于所有项目" Classes="muted" />
+                <TextBlock Text="{Binding [Settings_Title], Source={x:Static loc:Loc.Instance}}" Classes="page-title" />
+                <TextBlock Text="{Binding [Settings_Subtitle], Source={x:Static loc:Loc.Instance}}" Classes="muted" />
             </StackPanel>
 
-            <!-- OK-Manager 更新 -->
+            <!-- 应用更新 -->
             <Border Classes="card">
                 <StackPanel Spacing="12">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                         <StackPanel Spacing="2" VerticalAlignment="Center">
-                            <TextBlock Text="OK-Manager 更新" Classes="section-title" />
+                            <TextBlock Text="{Binding [Settings_UpdateTitle], Source={x:Static loc:Loc.Instance}}" Classes="section-title" />
                             <TextBlock Text="{Binding CurrentVersionText}" Classes="muted" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Button Content="检查更新" Command="{Binding CheckAppUpdateCommand}" />
-                            <Button Content="更新并重启"
+                            <Button Content="{Binding [Settings_CheckUpdate], Source={x:Static loc:Loc.Instance}}" Command="{Binding CheckAppUpdateCommand}" />
+                            <Button Content="{Binding [Settings_UpdateAndRestart], Source={x:Static loc:Loc.Instance}}"
                                     Classes="accent"
                                     IsVisible="{Binding HasUpdate}"
                                     Command="{Binding InstallAppUpdateCommand}" />
@@ -32,7 +33,7 @@
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Text="{Binding UpdateTitle}" FontWeight="SemiBold" VerticalAlignment="Center" />
                             <Button Grid.Column="1"
-                                    Content="查看发布页"
+                                    Content="{Binding [Settings_ViewReleasePage], Source={x:Static loc:Loc.Instance}}"
                                     Padding="0"
                                     Background="Transparent"
                                     BorderThickness="0"
@@ -55,9 +56,39 @@
 
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                         <TextBlock Text="{Binding UpdateStatus}" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
-                        <CheckBox Grid.Column="1" Content="启动时自动检查更新" IsChecked="{Binding AutoCheckAppUpdate}" />
+                        <CheckBox Grid.Column="1" Content="{Binding [Settings_AutoCheckUpdate], Source={x:Static loc:Loc.Instance}}" IsChecked="{Binding AutoCheckAppUpdate}" />
                     </Grid>
                 </StackPanel>
+            </Border>
+
+            <!-- 界面语言 -->
+            <Border Classes="card">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding [Settings_LanguageTitle], Source={x:Static loc:Loc.Instance}}" Classes="section-title" />
+                        <TextBlock Text="{Binding [Settings_LanguageSubtitle], Source={x:Static loc:Loc.Instance}}" Classes="muted" />
+                    </StackPanel>
+                    <ComboBox Grid.Column="1"
+                              Width="180"
+                              VerticalAlignment="Center"
+                              ItemsSource="{Binding Languages}"
+                              SelectedItem="{Binding SelectedLanguage}" />
+                </Grid>
+            </Border>
+
+            <!-- 界面主题 -->
+            <Border Classes="card">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding [Settings_ThemeTitle], Source={x:Static loc:Loc.Instance}}" Classes="section-title" />
+                        <TextBlock Text="{Binding [Settings_ThemeSubtitle], Source={x:Static loc:Loc.Instance}}" Classes="muted" />
+                    </StackPanel>
+                    <ComboBox Grid.Column="1"
+                              Width="180"
+                              VerticalAlignment="Center"
+                              ItemsSource="{Binding Themes}"
+                              SelectedItem="{Binding SelectedTheme}" />
+                </Grid>
             </Border>
 
             <!-- 运行报告 -->
@@ -65,16 +96,16 @@
                 <StackPanel Spacing="12">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                         <StackPanel Spacing="2">
-                            <TextBlock Text="运行报告" Classes="section-title" />
-                            <TextBlock Text="运行时定时截取程序窗口（无界面时跳过）与游戏窗口，结束后生成报告，重点标出画面卡住、日志停滞与报错。在项目卡片上点「运行报告」查看。"
+                            <TextBlock Text="{Binding [Settings_RunReportTitle], Source={x:Static loc:Loc.Instance}}" Classes="section-title" />
+                            <TextBlock Text="{Binding [Settings_RunReportDesc], Source={x:Static loc:Loc.Instance}}"
                                        Classes="muted" TextWrapping="Wrap" />
                         </StackPanel>
-                        <CheckBox Grid.Column="1" Content="启用" VerticalAlignment="Top" IsChecked="{Binding RunReportEnabled}" />
+                        <CheckBox Grid.Column="1" Content="{Binding [Common_Enable], Source={x:Static loc:Loc.Instance}}" VerticalAlignment="Top" IsChecked="{Binding RunReportEnabled}" />
                     </Grid>
                     <Grid ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="12" IsEnabled="{Binding RunReportEnabled}">
-                        <TextBlock Text="截图间隔" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding [Settings_ScreenshotInterval], Source={x:Static loc:Loc.Instance}}" VerticalAlignment="Center" />
                         <ComboBox Grid.Column="1" Width="120" ItemsSource="{Binding ReportIntervals}" SelectedItem="{Binding SelectedReportInterval}" />
-                        <TextBlock Grid.Column="2" Text="多久无变化算卡住" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        <TextBlock Grid.Column="2" Text="{Binding [Settings_StuckThreshold], Source={x:Static loc:Loc.Instance}}" VerticalAlignment="Center" Margin="12,0,0,0" />
                         <ComboBox Grid.Column="3" Width="120" ItemsSource="{Binding StuckMinuteOptions}" SelectedItem="{Binding SelectedStuckMinutes}" />
                     </Grid>
                 </StackPanel>
@@ -84,8 +115,8 @@
             <Border Classes="card">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                     <StackPanel Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="每日刷新时间" Classes="section-title" />
-                        <TextBlock Text="按本机时间界定「今日」，用于运行报告按日分组及项目列表显示今日最近一次运行状态（默认每天 05:00 刷新）。"
+                        <TextBlock Text="{Binding [Settings_DailyResetTitle], Source={x:Static loc:Loc.Instance}}" Classes="section-title" />
+                        <TextBlock Text="{Binding [Settings_DailyResetDesc], Source={x:Static loc:Loc.Instance}}"
                                    Classes="muted" TextWrapping="Wrap" />
                     </StackPanel>
                     <ComboBox Grid.Column="1"
@@ -96,47 +127,32 @@
                 </Grid>
             </Border>
 
-            <!-- 界面主题 -->
-            <Border Classes="card">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                    <StackPanel Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="界面主题" Classes="section-title" />
-                        <TextBlock Text="切换深色、浅色或跟随系统" Classes="muted" />
-                    </StackPanel>
-                    <ComboBox Grid.Column="1"
-                              Width="160"
-                              VerticalAlignment="Center"
-                              ItemsSource="{Binding Themes}"
-                              SelectedItem="{Binding SelectedTheme}" />
-                </Grid>
-            </Border>
-
             <!-- Mirror酱 CDK -->
             <Border Classes="card">
                 <StackPanel Spacing="12">
                     <StackPanel Spacing="2">
-                        <TextBlock Text="Mirror酱 CDK" Classes="section-title" />
-                        <TextBlock Text="通过 Mirror酱 下载与更新项目时使用。同一个 CDK 适用于所有项目，仅保存在本机。"
+                        <TextBlock Text="{Binding [Settings_CdkTitle], Source={x:Static loc:Loc.Instance}}" Classes="section-title" />
+                        <TextBlock Text="{Binding [Settings_CdkDesc], Source={x:Static loc:Loc.Instance}}"
                                    Classes="muted" TextWrapping="Wrap" />
                     </StackPanel>
 
                     <TextBox Text="{Binding CdkInput}"
-                             PlaceholderText="请输入 CDK"
+                             PlaceholderText="{Binding [Scripts_CdkPlaceholder], Source={x:Static loc:Loc.Instance}}"
                              PasswordChar="●"
                              RevealPassword="{Binding #ShowCdk.IsChecked}" />
 
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                         <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
-                            <CheckBox x:Name="ShowCdk" Content="显示 CDK" />
+                            <CheckBox x:Name="ShowCdk" Content="{Binding [Scripts_ShowCdk], Source={x:Static loc:Loc.Instance}}" />
                             <TextBlock Text="{Binding CdkStatus}" Classes="muted" VerticalAlignment="Center" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                            <Button Content="清除" Command="{Binding ClearCdkCommand}" />
-                            <Button Content="保存" Classes="accent" Command="{Binding SaveCdkCommand}" />
+                            <Button Content="{Binding [Common_Clear], Source={x:Static loc:Loc.Instance}}" Command="{Binding ClearCdkCommand}" />
+                            <Button Content="{Binding [Common_Save], Source={x:Static loc:Loc.Instance}}" Classes="accent" Command="{Binding SaveCdkCommand}" />
                         </StackPanel>
                     </Grid>
 
-                    <Button Content="还没有 CDK？前往 Mirror酱 获取"
+                    <Button Content="{Binding [Scripts_GetCdkLink], Source={x:Static loc:Loc.Instance}}"
                             Padding="0"
                             Background="Transparent"
                             BorderThickness="0"
