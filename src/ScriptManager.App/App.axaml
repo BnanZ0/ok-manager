@@ -100,6 +100,29 @@
             <Setter Property="TextElement.Foreground" Value="#FFFFFF" />
         </Style>
 
+        <!-- 运行报告页：卡片边框与状态标签 -->
+        <Style Selector="Border.card.run-card.completed">
+            <Setter Property="BorderBrush" Value="#16A34A" />
+        </Style>
+        <Style Selector="Border.card.run-card.error">
+            <Setter Property="BorderBrush" Value="#DC2626" />
+        </Style>
+        <Style Selector="Border.status-pill.ok">
+            <Setter Property="Background" Value="#16A34A" />
+            <Setter Property="TextElement.Foreground" Value="#FFFFFF" />
+        </Style>
+        <Style Selector="Border.status-pill.err">
+            <Setter Property="Background" Value="#DC2626" />
+            <Setter Property="TextElement.Foreground" Value="#FFFFFF" />
+        </Style>
+        <Style Selector="Border.status-pill.warn">
+            <Setter Property="Background" Value="#D97706" />
+            <Setter Property="TextElement.Foreground" Value="#FFFFFF" />
+        </Style>
+        <Style Selector="Border.status-pill.muted-pill">
+            <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+        </Style>
+
         <Style Selector="TextBlock.page-title">
             <Setter Property="FontSize" Value="24" />
             <Setter Property="FontWeight" Value="SemiBold" />

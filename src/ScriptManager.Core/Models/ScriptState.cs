@@ -72,6 +72,9 @@ public sealed class AppState
     /// <summary>Minutes without screen change (or log output) before a run is flagged as stuck.</summary>
     public int RunReportStuckMinutes { get; set; } = 5;
 
+    /// <summary>PC local hour (0-23) at which the logical day refreshes for reports and daily project status. Default 5 (05:00).</summary>
+    public int DailyResetHour { get; set; } = 5;
+
     /// <summary>The run report settings to use now; null when reports are off.</summary>
     public RunMonitorOptions? GetRunMonitorOptions() => RunReportEnabled
         ? new RunMonitorOptions(
@@ -102,6 +105,7 @@ public sealed class AppState
         RunReportEnabled = source.RunReportEnabled;
         RunReportIntervalSeconds = source.RunReportIntervalSeconds;
         RunReportStuckMinutes = source.RunReportStuckMinutes;
+        DailyResetHour = Math.Clamp(source.DailyResetHour, 0, 23);
         LastRunVersion = source.LastRunVersion;
         MirrorChyanCdk = source.MirrorChyanCdk;
 

@@ -80,6 +80,22 @@
                 </StackPanel>
             </Border>
 
+            <!-- 每日刷新时间 -->
+            <Border Classes="card">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="每日刷新时间" Classes="section-title" />
+                        <TextBlock Text="按本机时间界定「今日」，用于运行报告按日分组及项目列表显示今日最近一次运行状态（默认每天 05:00 刷新）。"
+                                   Classes="muted" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ComboBox Grid.Column="1"
+                              Width="120"
+                              VerticalAlignment="Center"
+                              ItemsSource="{Binding DailyResetHourOptions}"
+                              SelectedItem="{Binding SelectedDailyResetHour}" />
+                </Grid>
+            </Border>
+
             <!-- 界面主题 -->
             <Border Classes="card">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">

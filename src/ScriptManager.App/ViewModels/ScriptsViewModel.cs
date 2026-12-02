@@ -635,6 +635,53 @@ public partial class ScriptsViewModel : ViewModelBase
         await _stateStore.SaveAsync(_appState);
     }
 
+    /// <summary>
+    /// Updates idle project cards to reflect each project's latest run on the current logical day,
+    /// resetting cards that have not run yet today back to their waiting/idle state.
+    /// </summary>
+    public void ApplyDailyRunStatus(IReadOnlyDictionary<string, RunHistoryItem> latestToday)
+    {
+        foreach (var script in Scripts)
+        {
+            if (script.IsRunning || script.IsBusy)
+                continue;
+
+            if (latestToday.TryGetValue(script.Id, out var item))
+            {
+                var timeText = (item.EndedAt != default ? item.EndedAt : item.StartedAt).ToLocalTime().ToString("HH:mm");
+                switch (item.Status)
+                {
+                    case RunHistoryItemStatus.Succeeded:
+                        script.QueueStatus = QueueItemStatus.Succeeded;
+                        script.RunState = ScriptRunState.Idle;
+                        script.StatusMessage = item.IssueCount > 0
+                            ? $"今日 {timeText} 已完成（发现 {item.IssueCount} 个问题）"
+                            : $"今日 {timeText} 已完成";
+                        break;
+                    case RunHistoryItemStatus.Failed:
+                        script.QueueStatus = QueueItemStatus.Failed;
+                        script.RunState = ScriptRunState.Error;
+                        script.StatusMessage = string.IsNullOrWhiteSpace(item.ErrorMessage)
+                            ? $"今日 {timeText} 失败（退出码 {item.ExitCode}）"
+                            : $"今日 {timeText} 失败: {item.ErrorMessage}";
+                        break;
+                    case RunHistoryItemStatus.Cancelled:
+                        script.QueueStatus = QueueItemStatus.Cancelled;
+                        script.RunState = ScriptRunState.Idle;
+                        script.StatusMessage = $"今日 {timeText} 已停止";
+                        break;
+                }
+            }
+            else
+            {
+                script.QueueStatus = null;
+                if (script.RunState == ScriptRunState.Error)
+                    script.RunState = ScriptRunState.Idle;
+                script.StatusMessage = "就绪";
+            }
+        }
+    }
+
     [RelayCommand]
     private void OpenReport(ScriptItemViewModel? item)
     {

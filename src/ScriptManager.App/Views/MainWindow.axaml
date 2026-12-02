@@ -53,6 +53,15 @@
                     </Button>
 
                     <Button Classes="nav-item"
+                            Classes.active="{Binding IsReportsSelected}"
+                            Command="{Binding SelectReportsCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="&#x25A4;" FontSize="14" VerticalAlignment="Center" />
+                            <TextBlock Text="运行报告" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Classes="nav-item"
                             Classes.active="{Binding IsLogsSelected}"
                             Command="{Binding SelectLogsCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="10">

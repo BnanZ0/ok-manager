@@ -32,9 +32,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly EmulatorManagerService _emulatorManager;
     private readonly InstalledAppDiscoveryService _appDiscovery;
     private readonly GameDiscoveryService _gameDiscovery;
+    private readonly RunHistoryStoreService _runHistoryStore;
     private readonly ScriptRunAdapterRegistry _runAdapters = new();
 
     private CancellationTokenSource? _queueCts;
+    private DispatcherTimer? _dayRolloverTimer;
+    private DateOnly _lastLogicalDate;
     private Task? _initializeTask;
     private bool _disposed;
 
@@ -45,6 +48,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     public ScriptsViewModel ScriptsVm { get; }
     public QueueViewModel QueueVm { get; }
+    public ReportsViewModel ReportsVm { get; }
     public LogsViewModel LogsVm { get; }
     public ChildSessionViewModel ChildSessionVm { get; }
     public EmulatorViewModel EmulatorVm { get; }
@@ -72,6 +76,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         QueueVm = new QueueViewModel();
         ScriptsVm = new ScriptsViewModel(Paths, ManifestService, StateStore, AppState, QueueVm);
+        _runHistoryStore = new RunHistoryStoreService(Paths);
+        ReportsVm = new ReportsViewModel(Paths, _runHistoryStore, () => AppState.DailyResetHour);
         LogsVm = new LogsViewModel(Paths);
         ChildSessionVm = new ChildSessionViewModel(StateStore, AppState);
         _emulatorDiscovery = new EmulatorDiscoveryService();
@@ -153,12 +159,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
             _logHub.LogInfo("system", $"OK-Manager 已启动，已添加 {ScriptsVm.Scripts.Count} 个项目。", "系统");
             AnnounceVersionChange();
+            StartDayRolloverMonitor();
         });
 
         if (_disposed) return;
 
         var paths = Paths;
-        _ = Task.Run(() => RunMonitor.DeleteExpiredReports(paths)); // also after each run
+        _ = Task.Run(() =>
+        {
+            RunMonitor.DeleteExpiredReports(paths);
+            _runHistoryStore.PruneExpired();
+        }); // also after each run
+        _ = ReportsVm.RefreshAsync();
         _ = RunStartupDiscoveryAsync(manifestResult.Manifests);
         _ = RefreshChildEnvironmentAsync();
         _ = EmulatorVm.RefreshAsync();
@@ -245,6 +257,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             StatusBarText = $"发现 OK-Manager 新版本 {update.TagName}，可在「设置」中更新。";
             _logHub.LogInfo("system", $"发现 OK-Manager 新版本 {update.TagName}。", "系统");
+        };
+        SettingsVm.DailyResetHourChanged += _ =>
+        {
+            _lastLogicalDate = DailyResetSchedule.GetLogicalDate(DateTimeOffset.Now, AppState.DailyResetHour);
+            ReportsVm.Regroup();
+        };
+        ReportsVm.HistoryUpdated += entries =>
+        {
+            if (QueueVm.IsQueueRunning) return;
+            var today = DailyResetSchedule.GetLogicalDate(DateTimeOffset.Now, AppState.DailyResetHour);
+            var latestToday = DailyResetSchedule.GetLatestItemPerScriptForDay(entries, today, AppState.DailyResetHour);
+            ScriptsVm.ApplyDailyRunStatus(latestToday);
         };
 
         QueueVm.RunQueueHandler = RunQueueAsync;
@@ -430,6 +454,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         item.StatusMessage = $"正在{modeText}中运行...";
         StatusBarText = $"已启动「{item.Name}」（{modeText}）。";
 
+        var startedAt = DateTimeOffset.Now;
         ScriptRunResult result;
         try
         {
@@ -444,6 +469,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
         }
 
+        var endedAt = DateTimeOffset.Now;
         item.RunState = result.ErrorMessage is not null ? ScriptRunState.Error : ScriptRunState.Idle;
         item.StatusMessage = result.WasCancelled
             ? "已手动停止。"
@@ -451,6 +477,26 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 ? $"错误: {result.ErrorMessage}"
                 : $"已退出（退出码 {result.ExitCode}）。";
         StatusBarText = $"{item.Name}: {item.StatusMessage}";
+
+        var itemStatus = result.WasCancelled
+            ? RunHistoryItemStatus.Cancelled
+            : result.ExitCode == 0 && result.ErrorMessage is null
+                ? RunHistoryItemStatus.Succeeded
+                : RunHistoryItemStatus.Failed;
+        var historyItem = new RunHistoryItem
+        {
+            ScriptId = item.Id,
+            ScriptName = item.Name,
+            TargetName = modeText,
+            StartedAt = startedAt,
+            EndedAt = endedAt,
+            Status = itemStatus,
+            ExitCode = result.ExitCode,
+            IssueCount = result.IssueCount,
+            ErrorMessage = result.ErrorMessage,
+            ReportPath = result.ReportPath
+        };
+        await RecordRunHistoryAsync(isQueueRun: false, startedAt, endedAt, result.WasCancelled, new[] { historyItem });
     }
 
     private async Task StopScriptAsync(ScriptItemViewModel item)
@@ -487,6 +533,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var ct = _queueCts.Token;
         var failed = false;
         var usedChildSession = false;
+        var queueStartedAt = DateTimeOffset.Now;
+        var runItems = new List<RunHistoryItem>();
 
         foreach (var script in ScriptsVm.Scripts) script.QueueStatus = null;
         foreach (var script in queued)
@@ -506,6 +554,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 if (ct.IsCancellationRequested)
                 {
                     script.QueueStatus = QueueItemStatus.Cancelled;
+                    var now = DateTimeOffset.Now;
+                    runItems.Add(new RunHistoryItem
+                    {
+                        ScriptId = script.Id,
+                        ScriptName = script.Name,
+                        TargetName = script.TargetSummaryText,
+                        TaskName = script.QueueTask?.ClassName,
+                        StartedAt = now,
+                        EndedAt = now,
+                        Status = RunHistoryItemStatus.Cancelled,
+                        ExitCode = -1
+                    });
                     continue;
                 }
 
@@ -514,6 +574,19 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     script.QueueStatus = QueueItemStatus.Failed;
                     script.StatusMessage = script.IsInstalled ? "队列跳过：项目正忙或已在运行。" : "队列跳过：项目尚未安装。";
                     failed = true;
+                    var now = DateTimeOffset.Now;
+                    runItems.Add(new RunHistoryItem
+                    {
+                        ScriptId = script.Id,
+                        ScriptName = script.Name,
+                        TargetName = script.TargetSummaryText,
+                        TaskName = script.QueueTask?.ClassName,
+                        StartedAt = now,
+                        EndedAt = now,
+                        Status = RunHistoryItemStatus.Failed,
+                        ExitCode = -1,
+                        ErrorMessage = script.StatusMessage
+                    });
                     continue;
                 }
 
@@ -524,6 +597,19 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     script.RunState = ScriptRunState.Error;
                     script.StatusMessage = "队列跳过：未选择运行目标（请先选择桌面会话或模拟器实例）。";
                     failed = true;
+                    var now = DateTimeOffset.Now;
+                    runItems.Add(new RunHistoryItem
+                    {
+                        ScriptId = script.Id,
+                        ScriptName = script.Name,
+                        TargetName = "未选择",
+                        TaskName = script.QueueTask?.ClassName,
+                        StartedAt = now,
+                        EndedAt = now,
+                        Status = RunHistoryItemStatus.Failed,
+                        ExitCode = -1,
+                        ErrorMessage = script.StatusMessage
+                    });
                     continue;
                 }
 
@@ -554,6 +640,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     var target = targets[tIndex];
                     var stepPrefix = targets.Count > 1 ? $"[{tIndex + 1}/{targets.Count}] " : string.Empty;
                     var nextEmulatorKey = ResolveNextEmulatorKey(queued, i, targets, tIndex);
+                    var targetStartedAt = DateTimeOffset.Now;
 
                     ScriptRunResult result;
                     if (target.Kind == ExecutionTargetKind.Desktop)
@@ -595,7 +682,28 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                             script, runManifest, target.EmulatorInstance!, arguments, stepPrefix, taskText, nextEmulatorKey, ct);
                     }
 
+                    var targetEndedAt = DateTimeOffset.Now;
                     await ScriptsVm.RecordReportAsync(script, result.ReportPath);
+
+                    var itemStatus = result.WasCancelled
+                        ? RunHistoryItemStatus.Cancelled
+                        : result.ExitCode == 0 && result.ErrorMessage is null
+                            ? RunHistoryItemStatus.Succeeded
+                            : RunHistoryItemStatus.Failed;
+                    runItems.Add(new RunHistoryItem
+                    {
+                        ScriptId = script.Id,
+                        ScriptName = script.Name,
+                        TargetName = target.ShortDisplayName,
+                        TaskName = task?.ClassName,
+                        StartedAt = targetStartedAt,
+                        EndedAt = targetEndedAt,
+                        Status = itemStatus,
+                        ExitCode = result.ExitCode,
+                        IssueCount = result.IssueCount,
+                        ErrorMessage = result.ErrorMessage ?? (itemStatus == RunHistoryItemStatus.Failed ? $"退出码 {result.ExitCode}" : null),
+                        ReportPath = result.ReportPath
+                    });
 
                     if (result.WasCancelled)
                     {
@@ -667,6 +775,16 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             QueueVm.IsQueueRunning = false;
             _queueCts?.Dispose();
             _queueCts = null;
+
+            if (runItems.Count > 0)
+            {
+                await RecordRunHistoryAsync(
+                    isQueueRun: true,
+                    queueStartedAt,
+                    DateTimeOffset.Now,
+                    ct.IsCancellationRequested,
+                    runItems);
+            }
         }
     }
 
@@ -835,11 +953,40 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ChildSessionVm.StatusMessage = "子会话已断开连接。";
     }
 
+    private async Task RecordRunHistoryAsync(
+        bool isQueueRun,
+        DateTimeOffset startedAt,
+        DateTimeOffset endedAt,
+        bool wasCancelled,
+        IReadOnlyList<RunHistoryItem> items)
+    {
+        try
+        {
+            var (outcome, summary) = RunHistoryStoreService.Summarize(isQueueRun, wasCancelled, items);
+            var entry = new RunHistoryEntry
+            {
+                IsQueueRun = isQueueRun,
+                StartedAt = startedAt,
+                EndedAt = endedAt,
+                Outcome = outcome,
+                Summary = summary,
+                Items = items.ToList()
+            };
+            await _runHistoryStore.AddAsync(entry);
+            ReportsVm.PrependRun(entry);
+        }
+        catch (Exception ex)
+        {
+            _logHub.LogWarning("system", $"保存运行历史失败: {ex.Message}", "运行报告");
+        }
+    }
+
     [ObservableProperty]
     private ViewModelBase _currentPage;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsScriptsSelected))]
+    [NotifyPropertyChangedFor(nameof(IsReportsSelected))]
     [NotifyPropertyChangedFor(nameof(IsLogsSelected))]
     [NotifyPropertyChangedFor(nameof(IsChildSessionSelected))]
     [NotifyPropertyChangedFor(nameof(IsEmulatorSelected))]
@@ -852,6 +999,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public string WindowTitle { get; } = $"OK-Manager v{AppUpdateService.CurrentVersion} — 自动化脚本管理器";
 
     public bool IsScriptsSelected => ActiveNavKey == "Scripts";
+    public bool IsReportsSelected => ActiveNavKey == "Reports";
     public bool IsLogsSelected => ActiveNavKey == "Logs";
     public bool IsChildSessionSelected => ActiveNavKey == "ChildSession";
     public bool IsEmulatorSelected => ActiveNavKey == "Emulator";
@@ -862,6 +1010,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         ActiveNavKey = "Scripts";
         CurrentPage = ScriptsVm;
+    }
+
+    [RelayCommand]
+    private void SelectReports()
+    {
+        ActiveNavKey = "Reports";
+        CurrentPage = ReportsVm;
+        _ = ReportsVm.RefreshAsync();
     }
 
     [RelayCommand]
@@ -895,6 +1051,23 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         CurrentPage = SettingsVm;
     }
 
+    private void StartDayRolloverMonitor()
+    {
+        _lastLogicalDate = DailyResetSchedule.GetLogicalDate(DateTimeOffset.Now, AppState.DailyResetHour);
+        _dayRolloverTimer?.Stop();
+        _dayRolloverTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        _dayRolloverTimer.Tick += (_, _) =>
+        {
+            var currentDay = DailyResetSchedule.GetLogicalDate(DateTimeOffset.Now, AppState.DailyResetHour);
+            if (currentDay != _lastLogicalDate)
+            {
+                _lastLogicalDate = currentDay;
+                ReportsVm.Regroup();
+            }
+        };
+        _dayRolloverTimer.Start();
+    }
+
     public async Task ShutdownAsync()
     {
         _queueCts?.Cancel();
@@ -906,6 +1079,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _dayRolloverTimer?.Stop();
+        _dayRolloverTimer = null;
         _queueCts?.Dispose();
         _mainRunner.Dispose();
         _childController.Dispose();

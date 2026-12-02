@@ -1,0 +1,206 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ScriptManager.App.ViewModels"
+             x:Class="ScriptManager.App.Views.ReportsView"
+             x:DataType="vm:ReportsViewModel">
+
+    <DockPanel LastChildFill="True" Margin="24,20">
+        <!-- 顶部栏 -->
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
+            <StackPanel Spacing="4">
+                <TextBlock Text="运行报告" Classes="page-title" />
+                <TextBlock Text="{Binding HeaderSubtitle}" Classes="muted" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Content="刷新" Command="{Binding RefreshCommand}" />
+                <Button Content="打开报告目录" Command="{Binding OpenReportsFolderCommand}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 状态提示 -->
+        <Border DockPanel.Dock="Top"
+                IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                Background="#33D97706"
+                CornerRadius="6"
+                Padding="10,6"
+                Margin="0,0,0,10">
+            <TextBlock Text="{Binding StatusMessage}" FontSize="12" TextWrapping="Wrap" />
+        </Border>
+
+        <!-- 空状态 -->
+        <StackPanel DockPanel.Dock="Top"
+                    IsVisible="{Binding HasNoRuns}"
+                    HorizontalAlignment="Center"
+                    Margin="0,96,0,0"
+                    Spacing="10">
+            <TextBlock Text="最近 7 天还没有运行记录" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Text="在「项目管理」中运行单个项目或执行队列后，这里会按日汇总每次运行结果并支持展开查看各项目报告。"
+                       Classes="muted"
+                       HorizontalAlignment="Center"
+                       TextWrapping="Wrap"
+                       MaxWidth="460"
+                       TextAlignment="Center" />
+        </StackPanel>
+
+        <!-- 按日分组的运行历史列表 -->
+        <ScrollViewer IsVisible="{Binding HasRuns}">
+            <ItemsControl ItemsSource="{Binding DayGroups}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ReportDayGroupViewModel">
+                        <StackPanel Margin="0,0,0,18" Spacing="8">
+                            <!-- 日期分组头 -->
+                            <Grid ColumnDefinitions="*,Auto" Margin="2,0,2,2">
+                                <TextBlock Text="{Binding HeaderText}"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding SummaryText}"
+                                           Classes="muted"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+
+                            <!-- 当天各次运行卡片 -->
+                            <ItemsControl ItemsSource="{Binding Runs}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:RunHistoryEntryViewModel">
+                                        <Border Classes="card run-card"
+                                                Classes.completed="{Binding IsSucceeded}"
+                                                Classes.error="{Binding IsFailed}"
+                                                Margin="0,0,0,10"
+                                                Padding="0">
+                                            <StackPanel>
+                                                <!-- 可点击的运行汇总头部 -->
+                                                <Button Command="{Binding ToggleExpandedCommand}"
+                                                        HorizontalAlignment="Stretch"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        Background="Transparent"
+                                                        BorderThickness="0"
+                                                        Padding="16,14">
+                                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding ExpandChevron}"
+                                                                   FontSize="14"
+                                                                   VerticalAlignment="Center"
+                                                                   Opacity="0.75" />
+
+                                                        <StackPanel Grid.Column="1" Spacing="4">
+                                                            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                                                                <Border Classes="badge status-pill"
+                                                                        Classes.ok="{Binding IsSucceeded}"
+                                                                        Classes.err="{Binding IsFailed}"
+                                                                        Classes.muted-pill="{Binding IsCancelled}"
+                                                                        VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding OutcomeBadgeText}" FontSize="11" FontWeight="SemiBold" />
+                                                                </Border>
+                                                                <TextBlock Text="{Binding TitleText}"
+                                                                           FontSize="15"
+                                                                           FontWeight="SemiBold"
+                                                                           VerticalAlignment="Center" />
+                                                                <TextBlock Text="{Binding StartedAtText}"
+                                                                           Classes="muted"
+                                                                           VerticalAlignment="Center" />
+                                                                <TextBlock Text="·" Classes="muted" VerticalAlignment="Center" />
+                                                                <TextBlock Text="{Binding DurationText}"
+                                                                           Classes="muted"
+                                                                           VerticalAlignment="Center" />
+                                                            </WrapPanel>
+
+                                                            <TextBlock Text="{Binding SummaryText}"
+                                                                       FontSize="12"
+                                                                       Opacity="0.88"
+                                                                       TextWrapping="Wrap" />
+
+                                                            <TextBlock Text="{Binding AppsPreviewText}"
+                                                                       Classes="muted"
+                                                                       IsVisible="{Binding ShowAppsPreview}"
+                                                                       TextWrapping="Wrap" />
+                                                        </StackPanel>
+
+                                                        <TextBlock Grid.Column="2"
+                                                                   Text="{Binding ExpandButtonText}"
+                                                                   Classes="muted"
+                                                                   VerticalAlignment="Center" />
+                                                    </Grid>
+                                                </Button>
+
+                                                <!-- 展开后的各项目报告列表 -->
+                                                <Border IsVisible="{Binding IsExpanded}"
+                                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                                        BorderThickness="0,1,0,0"
+                                                        Padding="16,12">
+                                                    <ItemsControl ItemsSource="{Binding Items}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="vm:RunHistoryItemViewModel">
+                                                                <Border Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                                                                        CornerRadius="6"
+                                                                        Padding="12,10"
+                                                                        Margin="0,0,0,8">
+                                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                                                        <StackPanel Spacing="3" VerticalAlignment="Center">
+                                                                            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                                                                                <Border Classes="badge status-pill"
+                                                                                        Classes.ok="{Binding IsSucceeded}"
+                                                                                        Classes.err="{Binding IsFailed}"
+                                                                                        Classes.muted-pill="{Binding IsCancelled}"
+                                                                                        VerticalAlignment="Center">
+                                                                                    <TextBlock Text="{Binding StatusText}" FontSize="11" FontWeight="SemiBold" />
+                                                                                </Border>
+                                                                                <TextBlock Text="{Binding ScriptName}"
+                                                                                           FontWeight="SemiBold"
+                                                                                           VerticalAlignment="Center" />
+                                                                                <Border Classes="badge"
+                                                                                        VerticalAlignment="Center"
+                                                                                        IsVisible="{Binding HasTaskName}">
+                                                                                    <TextBlock Text="{Binding TaskName}" FontSize="11" />
+                                                                                </Border>
+                                                                                <TextBlock Text="{Binding TargetName}"
+                                                                                           Classes="muted"
+                                                                                           VerticalAlignment="Center" />
+                                                                                <TextBlock Text="·" Classes="muted" VerticalAlignment="Center" />
+                                                                                <TextBlock Text="{Binding TimeRangeText}"
+                                                                                           Classes="muted"
+                                                                                           VerticalAlignment="Center" />
+                                                                                <TextBlock Text="·" Classes="muted" VerticalAlignment="Center" />
+                                                                                <TextBlock Text="{Binding DurationText}"
+                                                                                           Classes="muted"
+                                                                                           VerticalAlignment="Center" />
+                                                                                <Border Classes="badge status-pill warn"
+                                                                                        VerticalAlignment="Center"
+                                                                                        IsVisible="{Binding HasIssues}">
+                                                                                    <TextBlock Text="{Binding IssueBadgeText}" FontSize="11" FontWeight="SemiBold" />
+                                                                                </Border>
+                                                                            </WrapPanel>
+
+                                                                            <TextBlock Text="{Binding ErrorMessage}"
+                                                                                       IsVisible="{Binding HasErrorMessage}"
+                                                                                       Foreground="#DC2626"
+                                                                                       FontSize="12"
+                                                                                       TextWrapping="Wrap" />
+                                                                        </StackPanel>
+
+                                                                        <Button Grid.Column="1"
+                                                                                Content="查看报告"
+                                                                                VerticalAlignment="Center"
+                                                                                IsEnabled="{Binding HasReport}"
+                                                                                Command="{Binding $parent[UserControl].((vm:ReportsViewModel)DataContext).OpenItemReportCommand}"
+                                                                                CommandParameter="{Binding}" />
+                                                                    </Grid>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </Border>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

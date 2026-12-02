@@ -38,6 +38,7 @@ public partial class SettingsViewModel : ViewModelBase
         _runReportEnabled = appState.RunReportEnabled;
         _selectedReportInterval = Closest(ReportIntervals, appState.RunReportIntervalSeconds);
         _selectedStuckMinutes = Closest(StuckMinuteOptions, appState.RunReportStuckMinutes);
+        _selectedDailyResetHour = Closest(DailyResetHourOptions, DailyResetSchedule.NormalizeResetHour(appState.DailyResetHour));
         _selectedTheme = ThemeOptions.FirstOrDefault(t => t.Key == appState.ThemePreference) ?? ThemeOptions[0];
         ApplyTheme(_selectedTheme.Key);
         Reload();
@@ -74,6 +75,7 @@ public partial class SettingsViewModel : ViewModelBase
         RunReportEnabled = _appState.RunReportEnabled;
         SelectedReportInterval = Closest(ReportIntervals, _appState.RunReportIntervalSeconds);
         SelectedStuckMinutes = Closest(StuckMinuteOptions, _appState.RunReportStuckMinutes);
+        SelectedDailyResetHour = Closest(DailyResetHourOptions, DailyResetSchedule.NormalizeResetHour(_appState.DailyResetHour));
         SelectedTheme = ThemeOptions.FirstOrDefault(t => t.Key == _appState.ThemePreference) ?? ThemeOptions[0];
         ApplyTheme(SelectedTheme.Key);
         Reload();
@@ -177,6 +179,12 @@ public partial class SettingsViewModel : ViewModelBase
     public IReadOnlyList<NumberOption> StuckMinuteOptions { get; } = new[] { 2, 3, 5, 10, 15, 30 }
         .Select(m => new NumberOption(m, $"{m} 分钟")).ToArray();
 
+    public IReadOnlyList<NumberOption> DailyResetHourOptions { get; } = Enumerable.Range(0, 24)
+        .Select(h => new NumberOption(h, $"{h:D2}:00")).ToArray();
+
+    /// <summary>Raised when the user changes the daily refresh hour.</summary>
+    public event Action<int>? DailyResetHourChanged;
+
     private static NumberOption Closest(IReadOnlyList<NumberOption> options, int value)
         => options.OrderBy(o => Math.Abs(o.Value - value)).First();
 
@@ -188,6 +196,9 @@ public partial class SettingsViewModel : ViewModelBase
 
     [ObservableProperty]
     private NumberOption _selectedStuckMinutes;
+
+    [ObservableProperty]
+    private NumberOption _selectedDailyResetHour;
 
     async partial void OnRunReportEnabledChanged(bool value)
     {
@@ -208,6 +219,14 @@ public partial class SettingsViewModel : ViewModelBase
         if (value is null || _appState.RunReportStuckMinutes == value.Value) return;
         _appState.RunReportStuckMinutes = value.Value;
         await _stateStore.SaveAsync(_appState);
+    }
+
+    async partial void OnSelectedDailyResetHourChanged(NumberOption value)
+    {
+        if (value is null || _appState.DailyResetHour == value.Value) return;
+        _appState.DailyResetHour = value.Value;
+        await _stateStore.SaveAsync(_appState);
+        DailyResetHourChanged?.Invoke(value.Value);
     }
 
     async partial void OnAutoCheckAppUpdateChanged(bool value)
