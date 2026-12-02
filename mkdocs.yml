@@ -1,0 +1,49 @@
+# Built by .github/workflows/docs.yml (GitHub Pages) and read by ok-oldking/ok-websites (ok-script.com/ok-manager).
+site_name: OK-Manager
+site_description: OK脚本管家：一键安装、自动更新、排队执行你的游戏日常脚本。
+site_url: https://ok-oldking.github.io/ok-manager/
+repo_name: ok-oldking/ok-manager
+repo_url: https://github.com/ok-oldking/ok-manager
+edit_uri: edit/main/docs/
+
+docs_dir: docs
+site_dir: site
+use_directory_urls: true
+
+# Read on GitHub by contributors; it links to files outside docs/.
+exclude_docs: |
+  /DEVELOPMENT.md
+
+theme:
+  name: readthedocs
+  locale: zh_CN
+
+plugins:
+  - search
+
+markdown_extensions:
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+  links:
+    not_found: warn
+    anchors: warn
+    unrecognized_links: warn
+
+nav:
+  - 中文:
+      - 首页: index.md
+      - 下载与安装: getting-started.md
+      - 队列与运行位置: queue.md
+      - 常见问题: faq.md
+  - English:
+      - Home: en/index.md
+      - Download and Install: en/getting-started.md
+      - Queue and Run Targets: en/queue.md
+      - FAQ: en/faq.md
