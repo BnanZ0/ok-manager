@@ -3,6 +3,13 @@
 Each release has a `## vX.Y.Z (YYYY-MM-DD)` section. The release workflow copies the section of the
 tagged version into the GitHub release notes, and OK-Manager shows it as the update notes.
 
+## v0.1.9 (2026-12-02)
+- Added ZenlessZoneZero-OneDragon (`zzz-od`) support with dual-launcher fallback.
+- Added Start with Windows setting (enabled by default; never auto-starts inside a Windows Child Session).
+- Added a system tray icon with quick Show Window, Start/Stop Queue, and Exit actions (closing the window minimizes to the tray).
+- Added a queue auto-run schedule dropdown (Never, Immediately after app starts, 15 minutes after app starts, 1 hour after app starts, or after 15 minutes computer is idle), running at most once per day respecting the Daily Reset Hour.
+- Added a "Shutdown PC after all tasks done" checkbox to the run queue (default off).
+
 ## v0.1.8 (2026-12-02)
 - Added English, Simplified Chinese and Traditional Chinese interface languages, switchable in Settings. The Chinese app name is now OK脚本管家.
 - New OK tiger icon for the app, its windows and the installer.
