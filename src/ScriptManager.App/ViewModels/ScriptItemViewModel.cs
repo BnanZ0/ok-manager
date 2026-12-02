@@ -225,7 +225,7 @@ public partial class ScriptItemViewModel : ViewModelBase
     public bool UsesMirrorChyan => Manifest.Source.Type == DownloadSourceType.MirrorChyan;
     public bool IsLocal => Manifest.Source.Type == DownloadSourceType.Local;
     public bool UsesGit => Manifest.Source.Type == DownloadSourceType.GitCheckout;
-    public bool CanDownload => !IsLocal;
+    public bool CanDownload => !IsLocal || Manifest.GetDownloadSources().Any(s => s.Type is not (DownloadSourceType.Local or DownloadSourceType.GitCheckout));
     public bool SupportsDesktop => Manifest.SupportsDesktop;
     public bool SupportsChildSession => Manifest.SupportsDesktop && Manifest.SupportsChildSession;
     public bool SupportsEmulator => Manifest.SupportsEmulator;

@@ -89,7 +89,10 @@ public sealed class OkScriptCatalogTests : IDisposable
     [Theory]
     [InlineData("ok-nte", "ok-nte-zip", ".zip", InstallerType.Archive)]
     [InlineData("ok-end-field", "ok-end-field", ".exe", InstallerType.Nsis)]
+    [InlineData("ok-gf2", "okgf2", ".exe", InstallerType.Nsis)]
     [InlineData("ok-ap", "OK-AzurPromilia", ".exe", InstallerType.Nsis)]
+    [InlineData("ok-kes", "ok-kes", ".exe", InstallerType.Nsis)]
+    [InlineData("ok-onmyoji", "ok-Onmyoji", ".exe", InstallerType.Nsis)]
     public void MirrorChyanEnabledOkScriptProjects_OfferMirrorChyanThenGitHub(
         string id,
         string expectedRid,

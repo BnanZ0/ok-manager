@@ -130,6 +130,7 @@ public sealed class ScriptManifest
         ? null
         : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ManifestPath)!, Icon));
     public string? HomepageUrl { get; set; }
+    public NetdiskShareLinks? ShareLinks { get; set; }
     public DownloadSource Source { get; set; } = new();
 
     /// <summary>
@@ -223,4 +224,10 @@ public sealed class ScriptManifest
     /// <summary>Source manifest file path on disk (populated at load time).</summary>
     [JsonIgnore]
     public string? ManifestPath { get; set; }
+}
+
+public sealed class NetdiskShareLinks
+{
+    public string? Baidu { get; set; }
+    public string? Quark { get; set; }
 }

@@ -18,6 +18,7 @@ public partial class App : Application
     private NativeMenuItem? _stopQueueMenuItem;
     private NativeMenuItem? _exitMenuItem;
     private bool _isExiting;
+    private bool _isHandlingClose;
 
     public override void Initialize()
     {
@@ -38,12 +39,12 @@ public partial class App : Application
 
             SetupTrayIcon(desktop, mainWindow, mainVm);
 
-            mainWindow.Closing += (_, e) =>
+            mainWindow.Closing += async (_, e) =>
             {
                 if (!_isExiting && e.CloseReason == WindowCloseReason.WindowClosing)
                 {
                     e.Cancel = true;
-                    mainWindow.Hide();
+                    await HandleWindowCloseAsync(desktop, mainWindow, mainVm);
                 }
             };
 
@@ -131,10 +132,9 @@ public partial class App : Application
         };
 
         _exitMenuItem = new NativeMenuItem(Loc.Get("Tray_Exit"));
-        _exitMenuItem.Click += (_, _) =>
+        _exitMenuItem.Click += async (_, _) =>
         {
-            _isExiting = true;
-            desktop.Shutdown();
+            await RequestExitAsync(desktop, mainWindow, mainVm);
         };
 
         var menu = new NativeMenu();
@@ -199,6 +199,82 @@ public partial class App : Application
             if (_exitMenuItem is not null)
                 _exitMenuItem.Header = Loc.Get("Tray_Exit");
         });
+    }
+
+    private async Task HandleWindowCloseAsync(
+        IClassicDesktopStyleApplicationLifetime desktop,
+        MainWindow mainWindow,
+        MainViewModel mainVm)
+    {
+        if (_isHandlingClose || _isExiting) return;
+        _isHandlingClose = true;
+        try
+        {
+            var choice = await ConfirmWindow.ShowClosePromptAsync(
+                mainWindow,
+                Loc.Get("Close_DialogTitle"),
+                Loc.Get("Close_DialogMessage"),
+                Loc.Get("Close_MinimizeToTray"),
+                Loc.Get("Close_ExitApp"));
+
+            if (choice == ClosePromptResult.MinimizeToTray)
+            {
+                mainWindow.Hide();
+                return;
+            }
+
+            if (choice != ClosePromptResult.Exit)
+                return;
+
+            await ConfirmAndExitAsync(desktop, mainWindow, mainVm);
+        }
+        finally
+        {
+            _isHandlingClose = false;
+        }
+    }
+
+    private async Task RequestExitAsync(
+        IClassicDesktopStyleApplicationLifetime desktop,
+        MainWindow mainWindow,
+        MainViewModel mainVm)
+    {
+        if (_isHandlingClose || _isExiting) return;
+        _isHandlingClose = true;
+        try
+        {
+            await ConfirmAndExitAsync(desktop, mainWindow, mainVm);
+        }
+        finally
+        {
+            _isHandlingClose = false;
+        }
+    }
+
+    private async Task ConfirmAndExitAsync(
+        IClassicDesktopStyleApplicationLifetime desktop,
+        MainWindow mainWindow,
+        MainViewModel mainVm)
+    {
+        if (mainVm.HasRunningTasks)
+        {
+            if (!mainWindow.IsVisible)
+                mainWindow.Show();
+            if (mainWindow.WindowState == WindowState.Minimized)
+                mainWindow.WindowState = WindowState.Normal;
+            mainWindow.Activate();
+
+            var confirm = new ConfirmWindow(
+                Loc.Get("Close_RunningTasksTitle"),
+                Loc.Get("Close_RunningTasksMessage"),
+                Loc.Get("Close_StopAndExit"));
+            var confirmed = await confirm.ShowDialog<bool>(mainWindow);
+            if (!confirmed)
+                return;
+        }
+
+        _isExiting = true;
+        desktop.Shutdown();
     }
 
     private void DisposeTrayIcon()

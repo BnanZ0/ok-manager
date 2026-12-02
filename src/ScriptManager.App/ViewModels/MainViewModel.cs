@@ -423,14 +423,19 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private async Task CheckUpdateAsync(ScriptItemViewModel item)
     {
-        if (item.IsLocal) return;
-
         item.RunState = ScriptRunState.CheckingUpdate;
         item.StatusMessage = Loc.Get("Main_CheckingLatest");
         StatusBarText = Loc.Format("Main_CheckingProjectUpdate", item.Name);
 
         try
         {
+            if (string.IsNullOrWhiteSpace(item.InstalledVersion) &&
+                _releaseService.TryReadLocalInstalledVersion(item.Manifest) is { } localVersion)
+            {
+                item.InstalledVersion = localVersion;
+                await ScriptsVm.SaveScriptStateAsync(item);
+            }
+
             var release = await _releaseService.CheckLatestReleaseAsync(item.Manifest);
             item.LatestRelease = release;
             item.RefreshInstallStatus();
@@ -455,8 +460,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private async Task<InstallResult> InstallOrUpdateAsync(ScriptItemViewModel item)
     {
-        if (item.IsLocal) return InstallResult.Success;
-
         using var cts = new CancellationTokenSource();
         var ct = cts.Token;
         var dialog = new InstallDialogViewModel(item.Name, cts);
@@ -498,7 +501,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
             else if (_releaseService.FindIncrementalApp(item.Manifest) is { } pyApp)
             {
-                // Installed from GitHub: update incrementally with git instead of downloading the package.
+                // Installed from GitHub or Local pyappify: update incrementally with git instead of downloading the package.
                 var release = item.LatestRelease is { AssetName: "pyappify" } known
                     ? known
                     : await _pyAppifyService.CheckLatestAsync(item.Manifest, pyApp, ct);
@@ -513,8 +516,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     ? known
                     : await _releaseService.CheckLatestReleaseAsync(item.Manifest, ct);
                 item.LatestRelease = release;
+                var installManifest = _releaseService.CreateInstallManifest(item.Manifest, release);
                 dialog.SetStage(Loc.Format("Main_PreparingDownload", release.TagName));
-                await _installerService.InstallAsync(item.Manifest, release, progress, ct);
+                await _installerService.InstallAsync(installManifest, release, progress, ct);
                 installedVersion = release.TagName;
             }
 
@@ -1272,6 +1276,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _isAutoRunCheckActive = false;
         }
     }
+
+    public bool HasRunningTasks => QueueVm.IsQueueRunning || ScriptsVm.Scripts.Any(s => s.IsRunning);
 
     public async Task ShutdownAsync()
     {

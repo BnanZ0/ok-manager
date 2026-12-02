@@ -403,6 +403,11 @@ public partial class ScriptsViewModel : ViewModelBase
         {
             SourceOptions.Add(new SourceOptionViewModel(source.Type, source, project.Manifest.IsOkScript));
         }
+        if (project.Manifest.ShareLinks is { } shareLinks &&
+            (!string.IsNullOrWhiteSpace(shareLinks.Baidu) || !string.IsNullOrWhiteSpace(shareLinks.Quark)))
+        {
+            SourceOptions.Add(SourceOptionViewModel.CreateNetdisk(shareLinks));
+        }
         SourceOptions.Add(new SourceOptionViewModel(DownloadSourceType.Local, null));
         // Installing from source only works for ok-script projects (pyappify.yml / main.py / requirements.txt).
         if (project.Manifest.IsOkScript)
@@ -418,6 +423,15 @@ public partial class ScriptsViewModel : ViewModelBase
         SelectedProject = null;
         SourceOptions.Clear();
         SourceError = string.Empty;
+    }
+
+    [RelayCommand]
+    private void OpenShareLink(string? link)
+    {
+        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            return;
+
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
     }
 
     [RelayCommand]

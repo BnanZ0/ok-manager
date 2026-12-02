@@ -13,6 +13,10 @@
   "category": "游戏自动化",
   "icon": "icons/okww.png",
   "homepageUrl": "https://github.com/ok-oldking/ok-wuthering-waves",
+  "shareLinks": {
+    "baidu": "https://pan.baidu.com/s/1b2efZ7zKlF6mYql7sPIElg?pwd=4qsk",
+    "quark": "https://pan.quark.cn/s/c3b28d1da696"
+  },
   "sources": [
     {
       "type": "MirrorChyan",

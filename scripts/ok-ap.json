@@ -13,6 +13,10 @@
   "category": "游戏自动化",
   "icon": "icons/ok-ap.png",
   "homepageUrl": "https://github.com/longer-sausage/ok-ap",
+  "shareLinks": {
+    "baidu": "https://pan.baidu.com/s/1GebMd9oo2V1n5lwtPoD-DQ?pwd=4ig8",
+    "quark": "https://pan.quark.cn/s/d1ee557aafdd"
+  },
   "sources": [
     {
       "type": "MirrorChyan",

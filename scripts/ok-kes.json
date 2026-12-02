@@ -13,7 +13,20 @@
   "category": "游戏自动化",
   "icon": "icons/ok-kes.png",
   "homepageUrl": "https://github.com/baoxin1100/ok-kes",
+  "shareLinks": {
+    "baidu": "https://pan.baidu.com/s/1h2qtfEnG19fcMFxZR7O3eA?pwd=nm3v",
+    "quark": "https://pan.quark.cn/s/df6d0996eac9"
+  },
   "sources": [
+    {
+      "type": "MirrorChyan",
+      "resourceId": "ok-kes",
+      "channel": "stable",
+      "os": "win",
+      "arch": "x86_64",
+      "packageExtension": ".exe",
+      "installerType": "Nsis"
+    },
     {
       "type": "GitHubRelease",
       "repo": "baoxin1100/ok-kes",

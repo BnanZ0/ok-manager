@@ -16,6 +16,7 @@
         <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
             <Button x:Name="CancelButton" Content="{Binding [Common_Cancel], Source={x:Static loc:Loc.Instance}}" IsCancel="True" />
+            <Button x:Name="SecondaryButton" IsVisible="False" />
             <Button x:Name="ConfirmButton" Classes="accent" />
         </StackPanel>
     </StackPanel>

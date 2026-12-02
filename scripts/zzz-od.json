@@ -13,6 +13,10 @@
   "category": "游戏自动化",
   "icon": "icons/zzz-od.png",
   "homepageUrl": "https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon",
+  "shareLinks": {
+    "baidu": "https://pan.baidu.com/s/12vdG6MuyC4CKwWXjCKA0Yg?pwd=yrpv",
+    "quark": "https://pan.quark.cn/s/2b614ed8947f"
+  },
   "sources": [
     {
       "type": "MirrorChyan",

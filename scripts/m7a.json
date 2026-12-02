@@ -13,6 +13,10 @@
   "category": "游戏自动化",
   "icon": "icons/m7a.webp",
   "homepageUrl": "https://github.com/moesnow/March7thAssistant",
+  "shareLinks": {
+    "baidu": "https://pan.baidu.com/s/1HujCM05R5S1mbg1YkXbjHA?pwd=z86v",
+    "quark": "https://pan.quark.cn/s/39804bf4832f"
+  },
   "sources": [
     {
       "type": "MirrorChyan",

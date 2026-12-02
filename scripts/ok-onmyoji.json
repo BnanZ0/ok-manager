@@ -13,7 +13,20 @@
   "category": "游戏自动化",
   "icon": "icons/ok-onmyoji.png",
   "homepageUrl": "https://github.com/YunLiuZ/ok-Onmyoji",
+  "shareLinks": {
+    "baidu": "https://pan.baidu.com/s/1PGPnRM17gb3fmKi0j_-Lmg?pwd=77s2",
+    "quark": "https://pan.quark.cn/s/bdf7ef5c3ef3"
+  },
   "sources": [
+    {
+      "type": "MirrorChyan",
+      "resourceId": "ok-Onmyoji",
+      "channel": "stable",
+      "os": "win",
+      "arch": "x86_64",
+      "packageExtension": ".exe",
+      "installerType": "Nsis"
+    },
     {
       "type": "GitHubRelease",
       "repo": "YunLiuZ/ok-Onmyoji",

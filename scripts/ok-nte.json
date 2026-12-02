@@ -13,6 +13,10 @@
   "category": "游戏自动化",
   "icon": "icons/ok-nte.png",
   "homepageUrl": "https://github.com/BnanZ0/ok-nte",
+  "shareLinks": {
+    "baidu": "https://pan.baidu.com/s/1tRGwb3I7txsHMeOejXLwbg?pwd=7eni",
+    "quark": "https://pan.quark.cn/s/85b18b4466f4"
+  },
   "sources": [
     {
       "type": "MirrorChyan",

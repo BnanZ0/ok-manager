@@ -13,6 +13,10 @@
   "category": "游戏自动化",
   "icon": "icons/ok-duet-night-abyss.png",
   "homepageUrl": "https://github.com/BnanZ0/ok-duet-night-abyss",
+  "shareLinks": {
+    "baidu": "https://pan.baidu.com/s/1jj9FPkzmEoT9Fd1tR4898Q?pwd=44jb",
+    "quark": "https://pan.quark.cn/s/89ef34120d8a"
+  },
   "sources": [
     {
       "type": "GitHubRelease",

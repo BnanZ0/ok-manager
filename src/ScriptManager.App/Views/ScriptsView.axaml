@@ -265,13 +265,13 @@
         <!-- 添加项目 / 设置 CDK 弹层 -->
         <Border IsVisible="{Binding IsAddProjectOpen}" Background="#88000000">
             <Border Classes="card modal-dialog"
-                    Width="560"
-                    MaxHeight="520"
+                    Width="600"
+                    Margin="24"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <Panel>
                     <!-- 第一步：选择项目 -->
-                    <DockPanel IsVisible="{Binding IsProjectPickerVisible}">
+                    <DockPanel IsVisible="{Binding IsProjectPickerVisible}" MaxHeight="520">
                         <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
                             <StackPanel Spacing="2">
                                 <TextBlock Text="{Binding [Scripts_AddDialogTitle], Source={x:Static loc:Loc.Instance}}" Classes="section-title" />
@@ -353,28 +353,45 @@
                             <TextBlock Text="{Binding SourceError}" FontSize="12" TextWrapping="Wrap" />
                         </Border>
 
-                        <ScrollViewer Padding="0,0,14,0">
-                            <ItemsControl ItemsSource="{Binding SourceOptions}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:SourceOptionViewModel">
-                                        <Border Classes="card" Margin="0,0,0,8">
-                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                                                <StackPanel Spacing="3">
-                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                                                    <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap" />
-                                                </StackPanel>
-                                                <Button Grid.Column="1"
-                                                        Content="{Binding ActionText}"
-                                                        Classes="accent"
-                                                        VerticalAlignment="Center"
-                                                        Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).ChooseSourceCommand}"
-                                                        CommandParameter="{Binding}" />
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
+                        <ItemsControl ItemsSource="{Binding SourceOptions}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SourceOptionViewModel">
+                                    <Border Classes="card" Margin="0,0,0,8">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                            <StackPanel Spacing="3">
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <Button Grid.Column="1"
+                                                    Content="{Binding ActionText}"
+                                                    Classes="accent"
+                                                    VerticalAlignment="Center"
+                                                    IsVisible="{Binding IsStandardOption}"
+                                                    Command="{Binding $parent[UserControl].((vm:ScriptsViewModel)DataContext).ChooseSourceCommand}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Grid.Column="1"
+                                                    Content="{Binding ActionText}"
+                                                    Classes="accent"
+                                                    VerticalAlignment="Center"
+                                                    IsVisible="{Binding IsNetdisk}">
+                                                <Button.Flyout>
+                                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                        <MenuItem Header="{Binding [Source_ShareBaidu], Source={x:Static loc:Loc.Instance}}"
+                                                                  Command="{Binding OpenShareLinkCommand}"
+                                                                  CommandParameter="{Binding ShareLinks.Baidu}"
+                                                                  IsVisible="{Binding HasBaiduLink}" />
+                                                        <MenuItem Header="{Binding [Source_ShareQuark], Source={x:Static loc:Loc.Instance}}"
+                                                                  Command="{Binding OpenShareLinkCommand}"
+                                                                  CommandParameter="{Binding ShareLinks.Quark}"
+                                                                  IsVisible="{Binding HasQuarkLink}" />
+                                                    </MenuFlyout>
+                                                </Button.Flyout>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </DockPanel>
 
                     <!-- 第三步（Mirror酱 且尚未保存 CDK）：填写 Mirror酱 CDK -->

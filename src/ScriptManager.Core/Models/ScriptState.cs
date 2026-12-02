@@ -160,6 +160,12 @@ public sealed class ReleaseInfo
 
     /// <summary>Expected SHA-256 of the package (hex), verified after download when present.</summary>
     public string? Sha256 { get; init; }
+
+    /// <summary>
+    /// The download source that produced this release when resolved dynamically (e.g. for a Local install).
+    /// </summary>
+    [JsonIgnore]
+    public DownloadSource? ResolvedSource { get; set; }
 }
 
 public sealed record InstallProgressReport(

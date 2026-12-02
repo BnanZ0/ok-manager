@@ -106,6 +106,56 @@ public sealed class ProjectSourceTests : IDisposable
         Assert.NotNull(ManifestService.Validate(manifest));
     }
 
+    [Fact]
+    public void ReleaseResolver_LocalPyAppify_FindsIncrementalAppAndReadsVersion()
+    {
+        var catalog = LoadOkww();
+        var localDir = Path.Combine(_tempRoot, "local-okww");
+        var appDir = Path.Combine(localDir, "data", "apps", "ok-ww");
+        Directory.CreateDirectory(Path.Combine(appDir, "working"));
+        File.WriteAllText(Path.Combine(localDir, "ok-ww.cmd"), "@echo off");
+        File.WriteAllText(Path.Combine(appDir, "app.json"), """
+            {
+              "current_version": "v3.8.18",
+              "current_profile": "China",
+              "profiles": [
+                { "name": "China", "git_url": "https://example.invalid/ok-ww.git", "requirements": "requirements.txt", "pip_args": "" }
+              ]
+            }
+            """);
+
+        var local = ManifestService.CreateEffectiveManifest(catalog, DownloadSourceType.Local, localDir);
+        var paths = new AppPaths(_tempRoot);
+        var logs = new LogHubService(paths);
+        using var github = new GitHubReleaseService();
+        using var mirror = new MirrorChyanService(() => null);
+        var resolver = new ReleaseResolverService(github, mirror, new GitCheckoutService(logs), new PyAppifyUpdateService(logs), paths);
+
+        var app = resolver.FindIncrementalApp(local);
+        Assert.NotNull(app);
+        Assert.Equal("v3.8.18", resolver.TryReadLocalInstalledVersion(local));
+    }
+
+    [Fact]
+    public void ReleaseResolver_CreateInstallManifest_ForLocal_UsesDownloadSourceAndPreservesLocalDirectory()
+    {
+        var catalog = LoadOkww();
+        var localDir = Path.Combine(_tempRoot, "my-local-okww");
+        var local = ManifestService.CreateEffectiveManifest(catalog, DownloadSourceType.Local, localDir);
+        var paths = new AppPaths(_tempRoot);
+        var logs = new LogHubService(paths);
+        using var github = new GitHubReleaseService();
+        using var mirror = new MirrorChyanService(() => null);
+        var resolver = new ReleaseResolverService(github, mirror, new GitCheckoutService(logs), new PyAppifyUpdateService(logs), paths);
+
+        var release = new ReleaseInfo { TagName = "v3.9.0", Version = "3.9.0", AssetName = "ok-ww.7z", AssetDownloadUrl = "https://example.invalid/ok-ww.7z" };
+        var installManifest = resolver.CreateInstallManifest(local, release);
+
+        Assert.Equal(DownloadSourceType.GitHubRelease, installManifest.Source.Type);
+        Assert.Equal(Path.GetFullPath(localDir), installManifest.InstallDirectory);
+        Assert.Equal(DownloadSourceType.Local, local.Source.Type);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_tempRoot, recursive: true); } catch { }
