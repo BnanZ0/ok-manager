@@ -27,6 +27,7 @@
   "executable": "ok-ww.cmd",
   "arguments": "",
   "workingDirectory": "",
+  "outputEncoding": "utf-8",
   "isOkScript": true,
   "gameWindow": { "process": "Client-Win64-Shipping.exe" },
   "requiresAdmin": true,

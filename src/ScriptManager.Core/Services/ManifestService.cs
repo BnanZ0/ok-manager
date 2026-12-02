@@ -70,6 +70,11 @@ public sealed class ManifestService
                     continue;
                 }
 
+                if (!manifest.SupportsDesktop)
+                {
+                    manifest.SupportsChildSession = false;
+                }
+
                 if (!manifest.SupportsChildSession && manifest.DefaultSessionMode == ExecutionSessionMode.ChildSession)
                 {
                     manifest.DefaultSessionMode = ExecutionSessionMode.MainDesktop;
@@ -112,6 +117,8 @@ public sealed class ManifestService
             return "Missing required field 'executable'.";
         if (manifest.Source is null)
             return "Missing required field 'source'.";
+        if (!manifest.SupportsDesktop && !manifest.SupportsEmulator)
+            return "At least one of 'supportsDesktop' or 'supportsEmulator' must be true.";
 
         foreach (var source in manifest.GetDownloadSources())
         {
@@ -160,6 +167,7 @@ public sealed class ManifestService
             copy.Executable = GitCheckoutService.ResolvePythonPath(checkout);
             copy.Arguments = $"-X utf8 -u \"{profile.MainScript}\"";
             copy.WorkingDirectory = checkout;
+            copy.OutputEncoding ??= "utf-8";
             return copy;
         }
 

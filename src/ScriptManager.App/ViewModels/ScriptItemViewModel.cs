@@ -1,5 +1,7 @@
+using System.Collections.ObjectModel;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using ScriptManager.App.Services;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
@@ -36,6 +38,43 @@ public sealed record SessionModeOption(ExecutionSessionMode Mode, string Label)
     public override string ToString() => Label;
 }
 
+public sealed partial class EmulatorTargetOptionViewModel : ViewModelBase
+{
+    public EmulatorTargetOptionViewModel(EmulatorInstanceInfo info, bool isSelected)
+    {
+        Info = info;
+        _isSelected = isSelected;
+    }
+
+    public EmulatorInstanceInfo Info { get; private set; }
+    public string InstanceKey => Info.InstanceKey;
+    public string DisplayName => $"{Info.BrandName} #{Info.Index}（{Info.Name}）";
+    public string ShortName => $"{Info.BrandName} #{Info.Index}";
+    public string AdbAddress => Info.AdbAddress;
+
+    public string StatusText => Info.Status switch
+    {
+        EmulatorInstanceStatus.Online => "运行中",
+        EmulatorInstanceStatus.Starting => "启动中",
+        EmulatorInstanceStatus.Stopping => "停止中",
+        EmulatorInstanceStatus.Offline => "已停止",
+        EmulatorInstanceStatus.Error => "异常",
+        _ => "未知"
+    };
+
+    [ObservableProperty]
+    private bool _isSelected;
+
+    public void UpdateInfo(EmulatorInstanceInfo info)
+    {
+        Info = info;
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(ShortName));
+        OnPropertyChanged(nameof(AdbAddress));
+        OnPropertyChanged(nameof(StatusText));
+    }
+}
+
 public partial class ScriptItemViewModel : ViewModelBase
 {
     public static readonly SessionModeOption MainDesktopOption = new(ExecutionSessionMode.MainDesktop, "主桌面");
@@ -62,6 +101,12 @@ public partial class ScriptItemViewModel : ViewModelBase
         _selectedSessionModeOption = initialMode == ExecutionSessionMode.ChildSession && manifest.SupportsChildSession
             ? ChildSessionOption
             : MainDesktopOption;
+
+        _desktopTargetEnabled = manifest.SupportsDesktop && (state?.DesktopTargetEnabled ?? true);
+        _savedEmulatorInstanceKeys = state?.SelectedEmulatorInstanceKeys?
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList() ?? new List<string>();
 
         _savedQueueTask = state?.QueueTask;
         _lastReportPath = state?.LastReportPath is { } report && File.Exists(report) ? report : null;
@@ -111,7 +156,11 @@ public partial class ScriptItemViewModel : ViewModelBase
     public bool IsLocal => Manifest.Source.Type == DownloadSourceType.Local;
     public bool UsesGit => Manifest.Source.Type == DownloadSourceType.GitCheckout;
     public bool CanDownload => !IsLocal;
-    public bool SupportsChildSession => Manifest.SupportsChildSession;
+    public bool SupportsDesktop => Manifest.SupportsDesktop;
+    public bool SupportsChildSession => Manifest.SupportsDesktop && Manifest.SupportsChildSession;
+    public bool SupportsEmulator => Manifest.SupportsEmulator;
+    public bool ShowDesktopOnlySessionPicker => SupportsDesktop && !SupportsEmulator;
+    public bool ShowTargetSelector => SupportsEmulator;
     public string InstallDirectory => _paths.ResolveInstallDirectory(Manifest);
     public string ExecutablePath => _paths.ResolveExecutablePath(Manifest);
 
@@ -119,9 +168,226 @@ public partial class ScriptItemViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SelectedSessionMode))]
+    [NotifyPropertyChangedFor(nameof(IsMainDesktopSelected))]
+    [NotifyPropertyChangedFor(nameof(IsChildSessionSelected))]
+    [NotifyPropertyChangedFor(nameof(TargetSummaryText))]
+    [NotifyPropertyChangedFor(nameof(TargetSequenceText))]
     private SessionModeOption _selectedSessionModeOption;
 
     public ExecutionSessionMode SelectedSessionMode => SelectedSessionModeOption.Mode;
+
+    private bool _desktopTargetEnabled;
+    private readonly List<string> _savedEmulatorInstanceKeys;
+    private bool _isUpdatingTargets;
+
+    /// <summary>Raised whenever desktop target or emulator instance selection changes due to user action.</summary>
+    public event Action? TargetSelectionChanged;
+
+    public bool DesktopTargetEnabled => SupportsDesktop && (!SupportsEmulator || _desktopTargetEnabled);
+
+    public bool IsMainDesktopSelected
+    {
+        get => DesktopTargetEnabled && SelectedSessionMode == ExecutionSessionMode.MainDesktop;
+        set
+        {
+            if (!SupportsDesktop) return;
+            if (value)
+            {
+                SetDesktopTarget(enabled: true, ExecutionSessionMode.MainDesktop);
+            }
+            else if (SupportsEmulator && SelectedSessionMode == ExecutionSessionMode.MainDesktop && _desktopTargetEnabled)
+            {
+                SetDesktopTarget(enabled: false, SelectedSessionMode);
+            }
+        }
+    }
+
+    public bool IsChildSessionSelected
+    {
+        get => DesktopTargetEnabled && SupportsChildSession && SelectedSessionMode == ExecutionSessionMode.ChildSession;
+        set
+        {
+            if (!SupportsChildSession) return;
+            if (value)
+            {
+                SetDesktopTarget(enabled: true, ExecutionSessionMode.ChildSession);
+            }
+            else if (SupportsEmulator && SelectedSessionMode == ExecutionSessionMode.ChildSession && _desktopTargetEnabled)
+            {
+                SetDesktopTarget(enabled: false, SelectedSessionMode);
+            }
+        }
+    }
+
+    private void SetDesktopTarget(bool enabled, ExecutionSessionMode mode)
+    {
+        var changed = _desktopTargetEnabled != enabled || SelectedSessionMode != mode;
+        if (!changed) return;
+
+        _isUpdatingTargets = true;
+        try
+        {
+            _desktopTargetEnabled = enabled;
+            SelectedSessionModeOption = mode == ExecutionSessionMode.ChildSession && SupportsChildSession
+                ? ChildSessionOption
+                : MainDesktopOption;
+            NotifyTargetPropertiesChanged();
+        }
+        finally
+        {
+            _isUpdatingTargets = false;
+        }
+
+        TargetSelectionChanged?.Invoke();
+    }
+
+    public ObservableCollection<EmulatorTargetOptionViewModel> EmulatorTargetOptions { get; } = new();
+
+    public bool HasNoEmulatorOptions => EmulatorTargetOptions.Count == 0;
+
+    public Func<Task>? RefreshEmulatorsHandler { get; set; }
+
+    [RelayCommand]
+    private async Task RefreshEmulatorsAsync()
+    {
+        if (RefreshEmulatorsHandler is not null)
+        {
+            await RefreshEmulatorsHandler();
+        }
+    }
+
+    public IReadOnlyList<string> SelectedEmulatorInstanceKeys => _savedEmulatorInstanceKeys;
+
+    public string TargetSummaryText
+    {
+        get
+        {
+            var targets = ResolveExecutionTargets();
+            if (targets.Count == 0)
+                return "选择运行目标";
+
+            var hasDesktop = targets.Any(t => t.Kind == ExecutionTargetKind.Desktop);
+            var emulators = targets.Where(t => t.Kind == ExecutionTargetKind.Emulator).ToList();
+
+            if (hasDesktop && emulators.Count == 0)
+                return FormatSessionMode(SelectedSessionMode);
+
+            if (!hasDesktop && emulators.Count == 1)
+                return emulators[0].ShortDisplayName;
+
+            if (!hasDesktop)
+                return $"{emulators.Count} 个模拟器";
+
+            return $"{FormatSessionMode(SelectedSessionMode)} + {emulators.Count} 个模拟器";
+        }
+    }
+
+    public string TargetSequenceText
+    {
+        get
+        {
+            var targets = ResolveExecutionTargets();
+            if (targets.Count == 0)
+                return "尚未选择运行目标";
+
+            return "执行顺序: " + string.Join(" → ", targets.Select(t => t.ShortDisplayName));
+        }
+    }
+
+    public IReadOnlyList<ExecutionTarget> ResolveExecutionTargets()
+    {
+        var list = new List<ExecutionTarget>();
+        if (DesktopTargetEnabled)
+        {
+            list.Add(ExecutionTarget.Desktop(SelectedSessionMode));
+        }
+
+        if (SupportsEmulator)
+        {
+            foreach (var opt in EmulatorTargetOptions)
+            {
+                if (opt.IsSelected)
+                    list.Add(ExecutionTarget.Emulator(opt.Info));
+            }
+        }
+
+        return list;
+    }
+
+    public void SyncEmulatorInstances(IReadOnlyList<EmulatorInstanceInfo> instances)
+    {
+        if (!SupportsEmulator) return;
+
+        _isUpdatingTargets = true;
+        try
+        {
+            var selectedSet = new HashSet<string>(_savedEmulatorInstanceKeys, StringComparer.OrdinalIgnoreCase);
+            var existingByKey = EmulatorTargetOptions.ToDictionary(o => o.InstanceKey, StringComparer.OrdinalIgnoreCase);
+            var incomingKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var info in instances)
+            {
+                incomingKeys.Add(info.InstanceKey);
+                if (existingByKey.TryGetValue(info.InstanceKey, out var existing))
+                {
+                    existing.UpdateInfo(info);
+                    existing.IsSelected = selectedSet.Contains(info.InstanceKey);
+                }
+                else
+                {
+                    var option = new EmulatorTargetOptionViewModel(info, selectedSet.Contains(info.InstanceKey));
+                    option.PropertyChanged += (_, e) =>
+                    {
+                        if (e.PropertyName == nameof(EmulatorTargetOptionViewModel.IsSelected) && !_isUpdatingTargets)
+                        {
+                            OnEmulatorOptionToggled(option);
+                        }
+                    };
+                    EmulatorTargetOptions.Add(option);
+                }
+            }
+
+            for (var i = EmulatorTargetOptions.Count - 1; i >= 0; i--)
+            {
+                if (!incomingKeys.Contains(EmulatorTargetOptions[i].InstanceKey))
+                {
+                    EmulatorTargetOptions.RemoveAt(i);
+                }
+            }
+
+            OnPropertyChanged(nameof(HasNoEmulatorOptions));
+            NotifyTargetPropertiesChanged();
+        }
+        finally
+        {
+            _isUpdatingTargets = false;
+        }
+    }
+
+    private void OnEmulatorOptionToggled(EmulatorTargetOptionViewModel option)
+    {
+        if (option.IsSelected)
+        {
+            if (!_savedEmulatorInstanceKeys.Contains(option.InstanceKey, StringComparer.OrdinalIgnoreCase))
+                _savedEmulatorInstanceKeys.Add(option.InstanceKey);
+        }
+        else
+        {
+            _savedEmulatorInstanceKeys.RemoveAll(k => string.Equals(k, option.InstanceKey, StringComparison.OrdinalIgnoreCase));
+        }
+
+        NotifyTargetPropertiesChanged();
+        TargetSelectionChanged?.Invoke();
+    }
+
+    private void NotifyTargetPropertiesChanged()
+    {
+        OnPropertyChanged(nameof(DesktopTargetEnabled));
+        OnPropertyChanged(nameof(IsMainDesktopSelected));
+        OnPropertyChanged(nameof(IsChildSessionSelected));
+        OnPropertyChanged(nameof(TargetSummaryText));
+        OnPropertyChanged(nameof(TargetSequenceText));
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VersionDisplay))]

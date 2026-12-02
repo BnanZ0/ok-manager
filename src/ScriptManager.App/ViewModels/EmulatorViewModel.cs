@@ -171,6 +171,16 @@ public sealed partial class EmulatorViewModel : ViewModelBase
 
     public ObservableCollection<EmulatorInstanceItemViewModel> Instances { get; } = new();
 
+    public event Action<IReadOnlyList<EmulatorInstanceInfo>>? InstancesUpdated;
+
+    public void UpdateInstanceInfo(EmulatorInstanceInfo updated)
+    {
+        var existing = Instances.FirstOrDefault(i =>
+            string.Equals(i.InstanceKey, updated.InstanceKey, StringComparison.OrdinalIgnoreCase));
+        existing?.UpdateFrom(updated);
+        InstancesUpdated?.Invoke(Instances.Select(i => i.Info).ToList());
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRefresh))]
     private bool _isScanning;
@@ -223,6 +233,7 @@ public sealed partial class EmulatorViewModel : ViewModelBase
             }
 
             HasInstances = Instances.Count > 0;
+            InstancesUpdated?.Invoke(Instances.Select(i => i.Info).ToList());
 
             var runningCount = Instances.Count(i => i.IsRunning);
             StatusMessage = Instances.Count == 0

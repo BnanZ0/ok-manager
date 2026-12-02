@@ -94,6 +94,27 @@ public partial class ScriptsViewModel : ViewModelBase
     public Func<ScriptItemViewModel, Task<InstallResult>>? InstallOrUpdateHandler { get; set; }
     public Func<ScriptItemViewModel, Task>? StartScriptHandler { get; set; }
     public Func<ScriptItemViewModel, Task>? StopScriptHandler { get; set; }
+    public Func<Task>? RefreshEmulatorsHandler { get; set; }
+
+    private IReadOnlyList<EmulatorInstanceInfo> _knownEmulators = Array.Empty<EmulatorInstanceInfo>();
+
+    public void SyncEmulatorInstances(IReadOnlyList<EmulatorInstanceInfo> instances)
+    {
+        _knownEmulators = instances;
+        foreach (var script in Scripts)
+        {
+            script.SyncEmulatorInstances(instances);
+        }
+    }
+
+    [RelayCommand]
+    private async Task RefreshEmulatorsAsync()
+    {
+        if (RefreshEmulatorsHandler is not null)
+        {
+            await RefreshEmulatorsHandler();
+        }
+    }
 
     public void ReloadManifests()
     {
@@ -140,6 +161,9 @@ public partial class ScriptsViewModel : ViewModelBase
 
     private ScriptItemViewModel AttachItem(ScriptItemViewModel item)
     {
+        item.RefreshEmulatorsHandler = RefreshEmulatorsAsync;
+        item.SyncEmulatorInstances(_knownEmulators);
+        item.TargetSelectionChanged += async () => await SaveScriptStateAsync(item);
         item.PropertyChanged += async (_, e) =>
         {
             switch (e.PropertyName)
@@ -559,6 +583,8 @@ public partial class ScriptsViewModel : ViewModelBase
         state.InstalledAtUtc = DateTimeOffset.UtcNow;
         state.InstalledAssetName = item.LatestRelease?.AssetName;
         state.PreferredSessionMode = item.SelectedSessionMode;
+        state.DesktopTargetEnabled = item.DesktopTargetEnabled;
+        state.SelectedEmulatorInstanceKeys = item.SelectedEmulatorInstanceKeys.ToList();
         state.QueueTask = item.QueueTaskStateValue;
         state.QueueResize = item.QueueResizeStateValue;
 

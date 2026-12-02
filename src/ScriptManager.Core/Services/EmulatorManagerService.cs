@@ -418,6 +418,37 @@ public sealed partial class EmulatorManagerService
         return _cli.RunAsync(emulator.ManagerPath, args, workDir, CommandTimeout, ct);
     }
 
+    public static string? ResolveAdbPath(EmulatorInstanceInfo instance)
+    {
+        if (string.IsNullOrWhiteSpace(instance.ManagerPath))
+            return null;
+
+        var managerDir = Path.GetDirectoryName(instance.ManagerPath);
+        if (string.IsNullOrWhiteSpace(managerDir))
+            return null;
+
+        var candidates = instance.Type switch
+        {
+            EmulatorType.MuMu => new[]
+            {
+                Path.Combine(managerDir, "adb.exe"),
+                Path.GetFullPath(Path.Combine(managerDir, "..", "nx_main", "adb.exe")),
+                Path.GetFullPath(Path.Combine(managerDir, "..", "vmonitor", "bin", "adb_server.exe")),
+                Path.GetFullPath(Path.Combine(managerDir, "..", "shell", "adb.exe"))
+            },
+            EmulatorType.LDPlayer => new[]
+            {
+                Path.Combine(managerDir, "adb.exe")
+            },
+            _ => new[]
+            {
+                Path.Combine(managerDir, "adb.exe")
+            }
+        };
+
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
     public static string? ParseLDPlayerVersion(string? output)
     {
         if (string.IsNullOrWhiteSpace(output))

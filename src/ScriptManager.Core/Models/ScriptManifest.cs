@@ -10,6 +10,14 @@ public enum ExecutionSessionMode
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ScriptAppAdapter
+{
+    None,
+    Maa,
+    MaaFramework
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum DownloadSourceType
 {
     GitHubRelease,
@@ -147,8 +155,22 @@ public sealed class ScriptManifest
     /// </summary>
     public bool IsOkScript { get; set; }
 
+    /// <summary>
+    /// Adapter that prepares and restores app-specific configuration (such as MAA's gui.json or
+    /// MaaFramework's maa_pi_config.json) when running unattended against desktop or emulator targets.
+    /// </summary>
+    public ScriptAppAdapter AppAdapter { get; set; } = ScriptAppAdapter.None;
+
     public bool RequiresAdmin { get; set; }
+
+    /// <summary>Whether the app supports running against a PC desktop version of the game.</summary>
+    public bool SupportsDesktop { get; set; } = true;
+
     public bool SupportsChildSession { get; set; }
+
+    /// <summary>Whether the app supports running against Android emulator instances.</summary>
+    public bool SupportsEmulator { get; set; }
+
     public ExecutionSessionMode DefaultSessionMode { get; set; } = ExecutionSessionMode.MainDesktop;
 
     /// <summary>Source manifest file path on disk (populated at load time).</summary>

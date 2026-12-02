@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using ScriptManager.App.Services;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
+using ScriptManager.Core.Services.RunAdapters;
 using ScriptManager.Win32;
 
 namespace ScriptManager.App.ViewModels;
@@ -29,6 +30,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly AppUpdateService _appUpdateService;
     private readonly EmulatorDiscoveryService _emulatorDiscovery;
     private readonly EmulatorManagerService _emulatorManager;
+    private readonly ScriptRunAdapterRegistry _runAdapters = new();
 
     private CancellationTokenSource? _queueCts;
     private bool _disposed;
@@ -146,6 +148,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ScriptsVm.InstallOrUpdateHandler = InstallOrUpdateAsync;
         ScriptsVm.StartScriptHandler = StartScriptAsync;
         ScriptsVm.StopScriptHandler = StopScriptAsync;
+        ScriptsVm.RefreshEmulatorsHandler = () => EmulatorVm.RefreshAsync();
+        EmulatorVm.InstancesUpdated += instances => ScriptsVm.SyncEmulatorInstances(instances);
         ScriptsVm.ProjectAdded += script =>
         {
             LogsVm.EnsureScriptFilter(script.Id);
@@ -335,7 +339,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (!item.CanStart) return;
 
-        var mode = item.SelectedSessionMode;
+        var mode = item.SupportsDesktop && item.DesktopTargetEnabled
+            ? item.SelectedSessionMode
+            : ExecutionSessionMode.MainDesktop;
         var modeText = ScriptItemViewModel.FormatSessionMode(mode);
         item.RunState = ScriptRunState.Running;
         item.StatusMessage = $"正在{modeText}中运行...";
@@ -410,14 +416,23 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     continue;
                 }
 
+                var targets = script.ResolveExecutionTargets();
+                if (targets.Count == 0)
+                {
+                    script.QueueStatus = QueueItemStatus.Failed;
+                    script.RunState = ScriptRunState.Error;
+                    script.StatusMessage = "队列跳过：未选择运行目标（请先选择桌面会话或模拟器实例）。";
+                    failed = true;
+                    if (QueueVm.StopOnError)
+                    {
+                        QueueVm.QueueStatusText = $"「{script.Name}」未选择运行目标，队列已终止。";
+                        break;
+                    }
+                    continue;
+                }
+
                 var task = script.QueueTask;
                 var resize = script.QueueResize;
-                var mode = script.SelectedSessionMode;
-                if (mode == ExecutionSessionMode.ChildSession)
-                {
-                    usedChildSession = true;
-                }
-                var modeText = ScriptItemViewModel.FormatSessionMode(mode);
                 var taskText = task is null ? string.Empty
                     : resize is null ? $"任务 {task.ClassName}，" : $"任务 {task.ClassName}，分辨率 {resize}，";
                 // ok-script: run the chosen task in console mode and exit when it is done.
@@ -427,13 +442,85 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
                 script.QueueStatus = QueueItemStatus.Running;
                 script.RunState = ScriptRunState.Running;
-                script.StatusMessage = $"队列执行中（{taskText}{modeText}）...";
-                QueueVm.QueueStatusText = $"正在执行「{script.Name}」（{taskText}{modeText}）...";
 
-                var result = await _coordinator.RunAsync(runManifest, mode, arguments, ct);
-                await ScriptsVm.RecordReportAsync(script, result.ReportPath);
+                var scriptFailed = false;
+                var scriptCancelled = false;
+                string? lastError = null;
+                var abortQueue = false;
 
-                if (result.WasCancelled)
+                for (var tIndex = 0; tIndex < targets.Count; tIndex++)
+                {
+                    if (ct.IsCancellationRequested)
+                    {
+                        scriptCancelled = true;
+                        break;
+                    }
+
+                    var target = targets[tIndex];
+                    var stepPrefix = targets.Count > 1 ? $"[{tIndex + 1}/{targets.Count}] " : string.Empty;
+                    var nextEmulatorKey = ResolveNextEmulatorKey(queued, i, targets, tIndex);
+
+                    ScriptRunResult result;
+                    if (target.Kind == ExecutionTargetKind.Desktop)
+                    {
+                        var mode = target.SessionMode;
+                        if (mode == ExecutionSessionMode.ChildSession)
+                        {
+                            usedChildSession = true;
+                        }
+
+                        var targetText = target.ShortDisplayName;
+                        script.StatusMessage = $"队列执行中（{stepPrefix}{taskText}{targetText}）...";
+                        QueueVm.QueueStatusText = $"正在执行「{script.Name}」（{stepPrefix}{taskText}{targetText}）...";
+
+                        PreparedScriptRun? prepared = null;
+                        try
+                        {
+                            prepared = await _runAdapters.PrepareAsync(
+                                runManifest, script.InstallDirectory, target, arguments, isQueueRun: true, _logHub, ct);
+                            result = await _coordinator.RunAsync(prepared.Manifest, mode, prepared.ArgumentsOverride, ct);
+                        }
+                        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                        {
+                            result = new ScriptRunResult(script.Id, -1, WasCancelled: true);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logHub.LogError(script.Id, $"准备或运行失败（{target.DisplayName}）: {ex.Message}", "队列");
+                            result = new ScriptRunResult(script.Id, -1, WasCancelled: false, ErrorMessage: ex.Message);
+                        }
+                        finally
+                        {
+                            prepared?.Dispose();
+                        }
+                    }
+                    else
+                    {
+                        result = await RunEmulatorTargetAsync(
+                            script, runManifest, target.EmulatorInstance!, arguments, stepPrefix, taskText, nextEmulatorKey, ct);
+                    }
+
+                    await ScriptsVm.RecordReportAsync(script, result.ReportPath);
+
+                    if (result.WasCancelled)
+                    {
+                        scriptCancelled = true;
+                        break;
+                    }
+
+                    if (result.ExitCode != 0 || result.ErrorMessage is not null)
+                    {
+                        scriptFailed = true;
+                        lastError = result.ErrorMessage ?? $"执行失败（{target.ShortDisplayName}，退出码 {result.ExitCode}）。";
+                        if (QueueVm.StopOnError)
+                        {
+                            abortQueue = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (scriptCancelled)
                 {
                     script.QueueStatus = QueueItemStatus.Cancelled;
                     script.RunState = ScriptRunState.Idle;
@@ -441,19 +528,21 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     continue;
                 }
 
-                if (result.ExitCode == 0 && result.ErrorMessage is null)
+                if (!scriptFailed)
                 {
                     script.QueueStatus = QueueItemStatus.Succeeded;
                     script.RunState = ScriptRunState.Idle;
-                    script.StatusMessage = "已完成（退出码 0）。";
+                    script.StatusMessage = targets.Count > 1
+                        ? $"已完成全部 {targets.Count} 个运行目标。"
+                        : "已完成（退出码 0）。";
                 }
                 else
                 {
                     failed = true;
                     script.QueueStatus = QueueItemStatus.Failed;
                     script.RunState = ScriptRunState.Error;
-                    script.StatusMessage = result.ErrorMessage ?? $"执行失败（退出码 {result.ExitCode}）。";
-                    if (QueueVm.StopOnError)
+                    script.StatusMessage = lastError ?? "执行失败。";
+                    if (abortQueue)
                     {
                         QueueVm.QueueStatusText = $"「{script.Name}」出错，队列已终止。";
                         break;
@@ -461,7 +550,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 }
 
                 if (usedChildSession &&
-                    !queued.Skip(i + 1).Any(s => s.SelectedSessionMode == ExecutionSessionMode.ChildSession) &&
+                    !HasRemainingChildSessionTarget(queued, i + 1) &&
                     !_pipeHost.HasRunningScripts)
                 {
                     await DisconnectChildSessionAsync();
@@ -494,6 +583,118 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _queueCts?.Dispose();
             _queueCts = null;
         }
+    }
+
+    private async Task<ScriptRunResult> RunEmulatorTargetAsync(
+        ScriptItemViewModel script,
+        ScriptManifest runManifest,
+        EmulatorInstanceInfo instance,
+        string? arguments,
+        string stepPrefix,
+        string taskText,
+        string? nextEmulatorKey,
+        CancellationToken ct)
+    {
+        var label = $"{instance.BrandName} #{instance.Index}";
+        var startedByUs = false;
+        PreparedScriptRun? prepared = null;
+
+        try
+        {
+            var current = await _emulatorManager.GetInstanceStatusAsync(instance, ct) ?? instance;
+            if (current.Status != EmulatorInstanceStatus.Online)
+            {
+                script.StatusMessage = $"队列执行中（{stepPrefix}正在启动模拟器 {label}...）";
+                QueueVm.QueueStatusText = $"正在启动模拟器 {label}（用于「{script.Name}」）...";
+
+                current = await _emulatorManager.StartInstanceAsync(
+                    current,
+                    status => Dispatcher.UIThread.Post(() =>
+                        EmulatorVm.UpdateInstanceInfo(current with { Status = status })),
+                    ct);
+                startedByUs = true;
+                Dispatcher.UIThread.Post(() => EmulatorVm.UpdateInstanceInfo(current));
+            }
+
+            script.StatusMessage = $"队列执行中（{stepPrefix}{taskText}{label}）...";
+            QueueVm.QueueStatusText = $"正在执行「{script.Name}」（{stepPrefix}{taskText}{label}）...";
+
+            var liveTarget = ExecutionTarget.Emulator(current);
+            prepared = await _runAdapters.PrepareAsync(
+                runManifest, script.InstallDirectory, liveTarget, arguments, isQueueRun: true, _logHub, ct);
+
+            return await _coordinator.RunAsync(
+                prepared.Manifest, ExecutionSessionMode.MainDesktop, prepared.ArgumentsOverride, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new ScriptRunResult(script.Id, -1, WasCancelled: true);
+        }
+        catch (Exception ex)
+        {
+            _logHub.LogError(script.Id, $"模拟器「{label}」执行失败: {ex.Message}", "队列");
+            return new ScriptRunResult(script.Id, -1, WasCancelled: false, ErrorMessage: ex.Message);
+        }
+        finally
+        {
+            prepared?.Dispose();
+
+            if (startedByUs &&
+                !ct.IsCancellationRequested &&
+                !string.Equals(nextEmulatorKey, instance.InstanceKey, StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    script.StatusMessage = $"队列执行中（{stepPrefix}正在关闭模拟器 {label}...）";
+                    var stopped = await _emulatorManager.StopInstanceAsync(
+                        instance,
+                        status => Dispatcher.UIThread.Post(() =>
+                            EmulatorVm.UpdateInstanceInfo(instance with { Status = status })),
+                        CancellationToken.None);
+                    Dispatcher.UIThread.Post(() => EmulatorVm.UpdateInstanceInfo(stopped));
+                }
+                catch (Exception ex)
+                {
+                    _logHub.LogWarning(script.Id, $"关闭模拟器「{label}」时出现异常: {ex.Message}", "模拟器");
+                }
+            }
+        }
+    }
+
+    private static string? ResolveNextEmulatorKey(
+        IReadOnlyList<ScriptItemViewModel> queued,
+        int scriptIndex,
+        IReadOnlyList<ExecutionTarget> currentTargets,
+        int targetIndex)
+    {
+        if (targetIndex + 1 < currentTargets.Count)
+        {
+            var next = currentTargets[targetIndex + 1];
+            return next.Kind == ExecutionTargetKind.Emulator ? next.EmulatorInstance?.InstanceKey : null;
+        }
+
+        if (scriptIndex + 1 < queued.Count)
+        {
+            var nextTargets = queued[scriptIndex + 1].ResolveExecutionTargets();
+            if (nextTargets.Count > 0 && nextTargets[0].Kind == ExecutionTargetKind.Emulator)
+                return nextTargets[0].EmulatorInstance?.InstanceKey;
+        }
+
+        return null;
+    }
+
+    private static bool HasRemainingChildSessionTarget(IReadOnlyList<ScriptItemViewModel> queued, int startIndex)
+    {
+        for (var i = startIndex; i < queued.Count; i++)
+        {
+            if (queued[i].ResolveExecutionTargets().Any(t =>
+                    t.Kind == ExecutionTargetKind.Desktop && t.SessionMode == ExecutionSessionMode.ChildSession))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private async Task StopQueueAsync()

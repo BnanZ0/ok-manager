@@ -23,6 +23,18 @@ public sealed class InstalledScriptState
     public ExecutionSessionMode? PreferredSessionMode { get; set; }
 
     /// <summary>
+    /// For hybrid projects supporting both PC desktop and emulator targets, whether the desktop
+    /// target is selected. Null uses the manifest default (enabled when SupportsDesktop is true).
+    /// </summary>
+    public bool? DesktopTargetEnabled { get; set; }
+
+    /// <summary>
+    /// Emulator instance keys (<see cref="EmulatorInstanceInfo.InstanceKey"/>) selected to run
+    /// in sequence for projects with <see cref="ScriptManifest.SupportsEmulator"/>.
+    /// </summary>
+    public List<string> SelectedEmulatorInstanceKeys { get; set; } = new();
+
+    /// <summary>
     /// What the queue runs for this project: null = not in the queue, "" = start the project normally,
     /// otherwise the class name of the ok-script one-time task to run.
     /// </summary>

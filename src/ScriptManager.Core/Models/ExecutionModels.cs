@@ -24,6 +24,33 @@ public sealed record LogEntry(
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ExecutionTargetKind
+{
+    Desktop,
+    Emulator
+}
+
+public sealed record ExecutionTarget(
+    ExecutionTargetKind Kind,
+    ExecutionSessionMode SessionMode,
+    EmulatorInstanceInfo? EmulatorInstance = null)
+{
+    public static ExecutionTarget Desktop(ExecutionSessionMode mode)
+        => new(ExecutionTargetKind.Desktop, mode, null);
+
+    public static ExecutionTarget Emulator(EmulatorInstanceInfo instance)
+        => new(ExecutionTargetKind.Emulator, ExecutionSessionMode.MainDesktop, instance);
+
+    public string DisplayName => Kind == ExecutionTargetKind.Emulator && EmulatorInstance is not null
+        ? $"{EmulatorInstance.BrandName} #{EmulatorInstance.Index}（{EmulatorInstance.Name}）"
+        : SessionMode == ExecutionSessionMode.ChildSession ? "子会话" : "主桌面";
+
+    public string ShortDisplayName => Kind == ExecutionTargetKind.Emulator && EmulatorInstance is not null
+        ? $"{EmulatorInstance.BrandName} #{EmulatorInstance.Index}"
+        : SessionMode == ExecutionSessionMode.ChildSession ? "子会话" : "主桌面";
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum QueueItemStatus
 {
     Pending,
