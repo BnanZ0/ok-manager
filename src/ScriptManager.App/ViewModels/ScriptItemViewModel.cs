@@ -582,10 +582,10 @@ public partial class ScriptItemViewModel : ViewModelBase
 
     public string QueueBadgeText => QueueStatus switch
     {
-        QueueItemStatus.Running => "队列执行中",
-        QueueItemStatus.Succeeded => "队列已完成",
-        QueueItemStatus.Failed => "队列执行失败",
-        QueueItemStatus.Cancelled => "队列已取消",
+        QueueItemStatus.Running => "执行中",
+        QueueItemStatus.Succeeded => "已完成",
+        QueueItemStatus.Failed => "执行失败",
+        QueueItemStatus.Cancelled => "已取消",
         _ => "已加入队列"
     };
 
