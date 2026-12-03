@@ -167,13 +167,21 @@ public partial class ScriptItemViewModel : ViewModelBase
             ResolutionOptions = BuildResolutionOptions(currentResize);
             SelectedResolutionOption = ResolutionOptions.First(o => o.Resolution == currentResize);
 
-            var options = new List<QueueTaskOption> { QueueTaskOption.CreateNotQueued() };
             if (HasOneTimeTasks)
-                options.AddRange(OneTimeTasks.Select(t => new QueueTaskOption(true, t, t.ClassName)));
+            {
+                var options = OneTimeTasks.Select(t => new QueueTaskOption(true, t, t.ClassName)).ToList();
+                QueueTaskOptions = options;
+                SelectedQueueTaskOption = _savedQueueTask is null
+                    ? QueueTaskOption.CreateNotQueued()
+                    : options.FirstOrDefault(o => o.StateValue == _savedQueueTask) ?? QueueTaskOption.CreateNotQueued();
+            }
             else
-                options.Add(QueueTaskOption.CreateRunProject());
-            QueueTaskOptions = options;
-            SelectedQueueTaskOption = options.FirstOrDefault(o => o.StateValue == _savedQueueTask) ?? options[0];
+            {
+                QueueTaskOptions = Array.Empty<QueueTaskOption>();
+                SelectedQueueTaskOption = _savedQueueTask is null
+                    ? QueueTaskOption.CreateNotQueued()
+                    : QueueTaskOption.CreateRunProject();
+            }
         }
         finally
         {
@@ -236,8 +244,8 @@ public partial class ScriptItemViewModel : ViewModelBase
     public bool SupportsDesktop => Manifest.SupportsDesktop;
     public bool SupportsChildSession => Manifest.SupportsDesktop && Manifest.SupportsChildSession && _isChildSessionSupportedBySystem;
     public bool SupportsEmulator => Manifest.SupportsEmulator;
-    public bool ShowDesktopOnlySessionPicker => SupportsDesktop && !SupportsEmulator;
-    public bool ShowTargetSelector => SupportsEmulator;
+    public bool ShowDesktopOnlySessionPicker => IsInQueue && SupportsDesktop && !SupportsEmulator;
+    public bool ShowTargetSelector => IsInQueue && SupportsEmulator;
     public string InstallDirectory => _paths.ResolveInstallDirectory(Manifest);
     public string ExecutablePath => _paths.ResolveExecutablePath(Manifest);
 
@@ -582,6 +590,9 @@ public partial class ScriptItemViewModel : ViewModelBase
     /// <summary>Saved choice (see <see cref="InstalledScriptState.QueueTask"/>), kept while its task is not listed yet.</summary>
     private string? _savedQueueTask;
 
+    /// <summary>Remembers the last chosen one-time task when toggling the project out of the queue.</summary>
+    private string? _lastSelectedTaskName;
+
     /// <summary>True while the dropdown options are rebuilt, so the rebuild is not saved as a user choice.</summary>
     public bool IsRefreshingQueueOptions { get; private set; }
 
@@ -590,7 +601,7 @@ public partial class ScriptItemViewModel : ViewModelBase
 
     private QueueTaskOption _selectedQueueTaskOption;
 
-    /// <summary>The queue dropdown's choice. Null writes (the ComboBox clearing while its list changes) are ignored.</summary>
+    /// <summary>The queue task choice. Null writes (the ComboBox clearing while its list changes or hides) are ignored.</summary>
     public QueueTaskOption? SelectedQueueTaskOption
     {
         get => _selectedQueueTaskOption;
@@ -601,18 +612,57 @@ public partial class ScriptItemViewModel : ViewModelBase
             if (!IsRefreshingQueueOptions)
             {
                 _savedQueueTask = value.StateValue;
+                if (value.Task is { } task)
+                    _lastSelectedTaskName = task.ClassName;
                 QueueStatus = null;
             }
             SetProperty(ref _selectedQueueTaskOption, value);
             OnPropertyChanged(nameof(IsInQueue));
             OnPropertyChanged(nameof(IsNotInQueue));
+            OnPropertyChanged(nameof(IsQueueEnabled));
+            OnPropertyChanged(nameof(ShowTaskPicker));
             OnPropertyChanged(nameof(ShowResolution));
+            OnPropertyChanged(nameof(ShowDesktopOnlySessionPicker));
+            OnPropertyChanged(nameof(ShowTargetSelector));
             OnPropertyChanged(nameof(IsQueueWaiting));
             OnPropertyChanged(nameof(IsQueueCompleted));
             OnPropertyChanged(nameof(IsCardError));
             OnPropertyChanged(nameof(QueueBadgeText));
         }
     }
+
+    public bool IsQueueEnabled
+    {
+        get => IsInQueue;
+        set
+        {
+            if (value == IsInQueue) return;
+            if (value)
+            {
+                if (HasOneTimeTasks)
+                {
+                    var target = QueueTaskOptions.FirstOrDefault(o =>
+                                     !string.IsNullOrEmpty(_lastSelectedTaskName) &&
+                                     string.Equals(o.Task?.ClassName, _lastSelectedTaskName, StringComparison.OrdinalIgnoreCase))
+                                 ?? QueueTaskOptions.FirstOrDefault();
+                    if (target is not null)
+                        SelectedQueueTaskOption = target;
+                }
+                else
+                {
+                    SelectedQueueTaskOption = QueueTaskOption.CreateRunProject();
+                }
+            }
+            else
+            {
+                if (QueueTask is { } currentTask)
+                    _lastSelectedTaskName = currentTask.ClassName;
+                SelectedQueueTaskOption = QueueTaskOption.CreateNotQueued();
+            }
+        }
+    }
+
+    public bool ShowTaskPicker => IsInQueue && HasOneTimeTasks;
 
     [ObservableProperty]
     private IReadOnlyList<ResolutionOption> _resolutionOptions;
@@ -670,24 +720,36 @@ public partial class ScriptItemViewModel : ViewModelBase
         OnPropertyChanged(nameof(OneTimeTasks));
         OnPropertyChanged(nameof(HasOneTimeTasks));
 
-        // ok-script projects list their tasks; other projects can only be started normally.
-        var notQueued = QueueTaskOption.CreateNotQueued();
-        var options = new List<QueueTaskOption> { notQueued };
-        if (HasOneTimeTasks)
-            options.AddRange(OneTimeTasks.Select(t => new QueueTaskOption(true, t, t.ClassName)));
-        else
-            options.Add(QueueTaskOption.CreateRunProject());
-
         IsRefreshingQueueOptions = true;
         try
         {
-            QueueTaskOptions = options;
-            SelectedQueueTaskOption = options.FirstOrDefault(o => o.StateValue == _savedQueueTask) ?? notQueued;
+            if (HasOneTimeTasks)
+            {
+                var options = OneTimeTasks.Select(t => new QueueTaskOption(true, t, t.ClassName)).ToList();
+                QueueTaskOptions = options;
+                var matched = _savedQueueTask is null
+                    ? null
+                    : options.FirstOrDefault(o => o.StateValue == _savedQueueTask);
+                if (matched?.Task is { } matchedTask)
+                    _lastSelectedTaskName = matchedTask.ClassName;
+                SelectedQueueTaskOption = matched ?? QueueTaskOption.CreateNotQueued();
+            }
+            else
+            {
+                QueueTaskOptions = Array.Empty<QueueTaskOption>();
+                SelectedQueueTaskOption = _savedQueueTask is null
+                    ? QueueTaskOption.CreateNotQueued()
+                    : QueueTaskOption.CreateRunProject();
+            }
         }
         finally
         {
             IsRefreshingQueueOptions = false;
         }
+        OnPropertyChanged(nameof(ShowTaskPicker));
+        OnPropertyChanged(nameof(ShowDesktopOnlySessionPicker));
+        OnPropertyChanged(nameof(ShowTargetSelector));
+        OnPropertyChanged(nameof(IsQueueEnabled));
     }
 
     public static string NormalizeVersion(string? version)
