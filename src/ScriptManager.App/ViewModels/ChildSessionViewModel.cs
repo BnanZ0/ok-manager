@@ -14,7 +14,10 @@ public partial class ChildSessionViewModel : ViewModelBase
     private ChildSessionEnvironmentStatus? _lastEnvStatus;
     private bool _suppressSave;
 
-    public ChildSessionViewModel(StateStoreService stateStore, AppState appState)
+    public ChildSessionViewModel(
+        StateStoreService stateStore,
+        AppState appState,
+        ChildSessionSystemSupport? systemSupport = null)
     {
         _stateStore = stateStore;
         _appState = appState;
@@ -23,10 +26,16 @@ public partial class ChildSessionViewModel : ViewModelBase
         PopulateResolutionPresets();
         _selectedResolution = ResolvePresetFromState(appState);
 
+        _isSystemVersionSupported = systemSupport?.IsSupported ?? true;
+        _systemVersionDisplay = !string.IsNullOrWhiteSpace(systemSupport?.OsDisplayName)
+            ? systemSupport.OsDisplayName
+            : Loc.Get("Child_NotChecked");
         _termServiceStatus = Loc.Get("Child_NotChecked");
         _scheduleServiceStatus = Loc.Get("Child_NotChecked");
         _activeSessionDisplay = Loc.Get("Common_None");
-        _statusMessage = Loc.Get("Child_InitialStatus");
+        _statusMessage = _isSystemVersionSupported
+            ? Loc.Get("Child_InitialStatus")
+            : Loc.Format("Child_UnsupportedAlertMessage", _systemVersionDisplay);
     }
 
     private void PopulateResolutionPresets()
@@ -82,14 +91,18 @@ public partial class ChildSessionViewModel : ViewModelBase
             ActiveSessionDisplay = status.ActiveChildSessionId.HasValue
                 ? Loc.Format("Child_SessionIdFmt", status.ActiveChildSessionId.Value)
                 : Loc.Get("Common_None");
-            StatusMessage = status.IsReady ? Loc.Get("Child_EnvReady") : Loc.Get("Child_EnvNotReady");
+            StatusMessage = !status.IsSystemVersionSupported
+                ? Loc.Format("Child_UnsupportedAlertMessage", status.SystemVersionDisplay)
+                : status.IsReady ? Loc.Get("Child_EnvReady") : Loc.Get("Child_EnvNotReady");
         }
         else
         {
             TermServiceStatus = Loc.Get("Child_NotChecked");
             ScheduleServiceStatus = Loc.Get("Child_NotChecked");
             ActiveSessionDisplay = Loc.Get("Common_None");
-            StatusMessage = Loc.Get("Child_InitialStatus");
+            StatusMessage = IsSystemVersionSupported
+                ? Loc.Get("Child_InitialStatus")
+                : Loc.Format("Child_UnsupportedAlertMessage", SystemVersionDisplay);
         }
     }
 
@@ -112,6 +125,14 @@ public partial class ChildSessionViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsWindows64BitDisplay))]
     private bool _isWindows64Bit;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanConnect))]
+    [NotifyPropertyChangedFor(nameof(ConnectionStatusText))]
+    private bool _isSystemVersionSupported = true;
+
+    [ObservableProperty]
+    private string _systemVersionDisplay;
 
     [ObservableProperty]
     private bool _isAdministrator;
@@ -146,20 +167,22 @@ public partial class ChildSessionViewModel : ViewModelBase
     private string _statusMessage;
 
     public bool IsConnected => ConnectionState == ChildSessionConnectionState.Connected;
-    public bool CanConnect => ConnectionState is ChildSessionConnectionState.Disconnected or ChildSessionConnectionState.Error;
+    public bool CanConnect => IsSystemVersionSupported && ConnectionState is ChildSessionConnectionState.Disconnected or ChildSessionConnectionState.Error;
     public bool CanDisconnect => ConnectionState is ChildSessionConnectionState.Connected or ChildSessionConnectionState.Connecting;
 
     public string IsWindows64BitDisplay => IsWindows64Bit ? Loc.Get("Common_Yes64Bit") : Loc.Get("Common_No");
     public string IsChildSessionsEnabledDisplay => IsChildSessionsEnabled ? Loc.Get("Common_Enabled") : Loc.Get("Common_Disabled");
     public string IsAgentConnectedDisplay => IsAgentConnected ? Loc.Get("Common_Connected") : Loc.Get("Common_Disconnected");
 
-    public string ConnectionStatusText => ConnectionState switch
-    {
-        ChildSessionConnectionState.Connected => Loc.Get("Common_Connected"),
-        ChildSessionConnectionState.Connecting => Loc.Get("Common_Connecting"),
-        ChildSessionConnectionState.Error => Loc.Get("Common_ConnectionError"),
-        _ => Loc.Get("Common_Disconnected")
-    };
+    public string ConnectionStatusText => !IsSystemVersionSupported
+        ? Loc.Get("Child_SystemUnsupportedShort")
+        : ConnectionState switch
+        {
+            ChildSessionConnectionState.Connected => Loc.Get("Common_Connected"),
+            ChildSessionConnectionState.Connecting => Loc.Get("Common_Connecting"),
+            ChildSessionConnectionState.Error => Loc.Get("Common_ConnectionError"),
+            _ => Loc.Get("Common_Disconnected")
+        };
 
     public Func<Task>? CheckEnvironmentHandler { get; set; }
     public Func<Task>? RepairEnvironmentHandler { get; set; }
@@ -183,6 +206,9 @@ public partial class ChildSessionViewModel : ViewModelBase
     {
         _lastEnvStatus = status;
         IsWindows64Bit = status.IsWindows64Bit;
+        IsSystemVersionSupported = status.IsSystemVersionSupported;
+        if (!string.IsNullOrWhiteSpace(status.SystemVersionDisplay))
+            SystemVersionDisplay = status.SystemVersionDisplay;
         IsAdministrator = status.IsAdministrator;
         IsChildSessionsEnabled = status.IsChildSessionsEnabled;
         TermServiceStatus = status.TermServiceStatus;
@@ -201,9 +227,11 @@ public partial class ChildSessionViewModel : ViewModelBase
             Diagnostics.Add(msg);
         }
 
-        StatusMessage = status.IsReady
-            ? Loc.Get("Child_EnvReady")
-            : Loc.Get("Child_EnvNotReady");
+        StatusMessage = !status.IsSystemVersionSupported
+            ? Loc.Format("Child_UnsupportedAlertMessage", status.SystemVersionDisplay)
+            : status.IsReady
+                ? Loc.Get("Child_EnvReady")
+                : Loc.Get("Child_EnvNotReady");
     }
 
     [RelayCommand]

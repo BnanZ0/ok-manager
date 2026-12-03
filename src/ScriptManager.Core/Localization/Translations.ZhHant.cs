@@ -253,6 +253,7 @@ internal static partial class Translations
         ["Child_RepairEnv"] = "一鍵修復",
         ["Child_EnvCardTitle"] = "環境偵測",
         ["Child_Label64Bit"] = "Windows 64位元系統:",
+        ["Child_LabelSystemVersion"] = "Windows 版本:",
         ["Child_LabelWts"] = "子工作階段功能 (WTS):",
         ["Child_LabelTermService"] = "遠端桌面服務 (TermService):",
         ["Child_LabelScheduleService"] = "工作排程服務 (Schedule):",
@@ -274,6 +275,10 @@ internal static partial class Translations
         ["Child_Res720p"] = "1280 x 720（高畫質）",
         ["Child_Res1440p"] = "2560 x 1440（2K）",
         ["Child_ResMatchPrimary"] = "跟隨主顯示器",
+        ["Child_SystemUnsupportedShort"] = "系統不支援",
+        ["Child_UnsupportedAlertTitle"] = "目前系統不支援子工作階段",
+        ["Child_UnsupportedAlertMessage"] = "您目前的系統版本（{0}）不支援 Windows 子工作階段功能。請升級系統至 64 位元 Windows 10/11 專業版、企業版或教育版後再使用。",
+        ["Child_DiagSystemUnsupported"] = "目前系統版本（{0}）不支援 Windows 子工作階段功能，請升級至 64 位元 Windows 專業版、企業版或教育版。",
 
         // Emulator
         ["Emulator_Title"] = "模擬器管理",

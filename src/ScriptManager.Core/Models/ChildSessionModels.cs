@@ -8,9 +8,16 @@ public enum ChildSessionConnectionState
     Error
 }
 
+public sealed record ChildSessionSystemSupport(
+    bool IsSupported,
+    string OsDisplayName,
+    string? EditionId);
+
 public sealed class ChildSessionEnvironmentStatus
 {
     public bool IsWindows64Bit { get; init; }
+    public bool IsSystemVersionSupported { get; init; } = true;
+    public string SystemVersionDisplay { get; init; } = string.Empty;
     public bool IsAdministrator { get; init; }
     public bool IsChildSessionsEnabled { get; init; }
     public string TermServiceStatus { get; init; } = "Unknown";
@@ -23,6 +30,7 @@ public sealed class ChildSessionEnvironmentStatus
 
     public bool IsReady =>
         IsWindows64Bit &&
+        IsSystemVersionSupported &&
         IsChildSessionsEnabled &&
         IsTermServiceRunning &&
         IsScheduleServiceRunning;

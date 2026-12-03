@@ -36,6 +36,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly RunHistoryStoreService _runHistoryStore;
     private readonly ScriptRunAdapterRegistry _runAdapters = new();
     private readonly WindowsStartupService _windowsStartupService = new();
+    private readonly ChildSessionSystemSupport _childSystemSupport;
     private readonly DateTimeOffset _appStartedAt = DateTimeOffset.Now;
 
     private CancellationTokenSource? _queueCts;
@@ -81,14 +82,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _mainRunner = new MainDesktopScriptRunner(Paths, _logHub, new Win32ProcessJobFactory(), new WindowCapturer());
         _pipeHost = new ChildSessionPipeHost(_logHub);
         _childEnvService = new ChildSessionEnvironmentService();
+        _childSystemSupport = ChildSessionEnvironmentService.CheckSystemSupport();
         _rdpHost = new RdpChildSessionHost();
 
         QueueVm = new QueueViewModel();
-        ScriptsVm = new ScriptsViewModel(Paths, ManifestService, StateStore, AppState, QueueVm);
+        ScriptsVm = new ScriptsViewModel(Paths, ManifestService, StateStore, AppState, QueueVm, _childSystemSupport.IsSupported);
         _runHistoryStore = new RunHistoryStoreService(Paths);
         ReportsVm = new ReportsViewModel(Paths, _runHistoryStore, () => AppState.DailyResetHour);
         LogsVm = new LogsViewModel(Paths);
-        ChildSessionVm = new ChildSessionViewModel(StateStore, AppState);
+        ChildSessionVm = new ChildSessionViewModel(StateStore, AppState, _childSystemSupport);
         _emulatorDiscovery = new EmulatorDiscoveryService();
         _emulatorManager = new EmulatorManagerService(_emulatorDiscovery, _logHub);
         _appDiscovery = new InstalledAppDiscoveryService();
@@ -457,6 +459,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     /// <summary>Set by the main window: shows the modal install window and completes when it closes.</summary>
     public Func<InstallDialogViewModel, Task>? ShowInstallDialogHandler { get; set; }
+
+    /// <summary>Set by the main window: shows a modal single-button alert (title, message).</summary>
+    public Func<string, string, Task>? ShowAlertHandler { get; set; }
 
     private async Task<InstallResult> InstallOrUpdateAsync(ScriptItemViewModel item)
     {
@@ -1181,8 +1186,20 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void SelectChildSession()
+    private async Task SelectChildSessionAsync()
     {
+        if (!_childSystemSupport.IsSupported)
+        {
+            var title = Loc.Get("Child_UnsupportedAlertTitle");
+            var message = Loc.Format("Child_UnsupportedAlertMessage", _childSystemSupport.OsDisplayName);
+            StatusBarText = message;
+            if (ShowAlertHandler is not null)
+            {
+                await ShowAlertHandler(title, message);
+            }
+            return;
+        }
+
         ActiveNavKey = "ChildSession";
         CurrentPage = ChildSessionVm;
         _ = RefreshChildEnvironmentAsync();

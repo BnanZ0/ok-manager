@@ -253,6 +253,7 @@ internal static partial class Translations
         ["Child_RepairEnv"] = "One-Click Repair",
         ["Child_EnvCardTitle"] = "Environment Check",
         ["Child_Label64Bit"] = "Windows 64-bit:",
+        ["Child_LabelSystemVersion"] = "Windows Version:",
         ["Child_LabelWts"] = "Child Sessions (WTS):",
         ["Child_LabelTermService"] = "Remote Desktop (TermService):",
         ["Child_LabelScheduleService"] = "Task Scheduler (Schedule):",
@@ -274,6 +275,10 @@ internal static partial class Translations
         ["Child_Res720p"] = "1280 x 720 (HD)",
         ["Child_Res1440p"] = "2560 x 1440 (2K)",
         ["Child_ResMatchPrimary"] = "Match Primary Monitor",
+        ["Child_SystemUnsupportedShort"] = "Unsupported",
+        ["Child_UnsupportedAlertTitle"] = "System Upgrade Required",
+        ["Child_UnsupportedAlertMessage"] = "Your current system ({0}) does not support Windows Child Sessions. Please upgrade to 64-bit Windows 10/11 Pro, Enterprise, or Education to use Child Session.",
+        ["Child_DiagSystemUnsupported"] = "Current system ({0}) does not support Windows Child Sessions. Upgrade to 64-bit Windows Pro, Enterprise, or Education.",
 
         // Emulator
         ["Emulator_Title"] = "Emulator Manager",

@@ -14,13 +14,21 @@ public partial class ScriptsViewModel : ViewModelBase
     private readonly ManifestService _manifestService;
     private readonly StateStoreService _stateStore;
     private readonly AppState _appState;
+    private readonly bool _isChildSessionSupportedBySystem;
 
-    public ScriptsViewModel(AppPaths paths, ManifestService manifestService, StateStoreService stateStore, AppState appState, QueueViewModel queue)
+    public ScriptsViewModel(
+        AppPaths paths,
+        ManifestService manifestService,
+        StateStoreService stateStore,
+        AppState appState,
+        QueueViewModel queue,
+        bool isChildSessionSupportedBySystem = true)
     {
         _paths = paths;
         _manifestService = manifestService;
         _stateStore = stateStore;
         _appState = appState;
+        _isChildSessionSupportedBySystem = isChildSessionSupportedBySystem;
         Queue = queue;
         Scripts.CollectionChanged += (_, _) => UpdateQueueCount();
         _bannerMessage = Loc.Get("Scripts_Loading");
@@ -248,7 +256,7 @@ public partial class ScriptsViewModel : ViewModelBase
             _appState.AddedProjectIds.Add(catalogManifest.Id);
 
             var manifest = ManifestService.CreateEffectiveManifest(catalogManifest, detected.SourceType, installDir);
-            var item = AttachItem(new ScriptItemViewModel(manifest, state, _paths));
+            var item = AttachItem(new ScriptItemViewModel(manifest, state, _paths, _isChildSessionSupportedBySystem));
             Scripts.Add(item);
             added.Add(item);
             ProjectAdded?.Invoke(item);
@@ -279,7 +287,7 @@ public partial class ScriptsViewModel : ViewModelBase
         _appState.Scripts.TryGetValue(catalogManifest.Id, out var savedState);
         var manifest = ManifestService.CreateEffectiveManifest(
             catalogManifest, savedState?.SourceType, savedState?.LocalDirectory);
-        return AttachItem(new ScriptItemViewModel(manifest, savedState, _paths));
+        return AttachItem(new ScriptItemViewModel(manifest, savedState, _paths, _isChildSessionSupportedBySystem));
     }
 
     private ScriptItemViewModel AttachItem(ScriptItemViewModel item)
@@ -586,7 +594,7 @@ public partial class ScriptsViewModel : ViewModelBase
         var id = catalogManifest.Id;
         _appState.Scripts.TryGetValue(id, out var savedState);
         var manifest = ManifestService.CreateEffectiveManifest(catalogManifest, option.Type, localDirectory);
-        var item = AttachItem(new ScriptItemViewModel(manifest, savedState, _paths));
+        var item = AttachItem(new ScriptItemViewModel(manifest, savedState, _paths, _isChildSessionSupportedBySystem));
 
         // Download sources: download and install right away in the modal install window.
         // The project is only added once that succeeds; on cancel or failure the user is

@@ -253,6 +253,7 @@ internal static partial class Translations
         ["Child_RepairEnv"] = "一键修复",
         ["Child_EnvCardTitle"] = "环境检测",
         ["Child_Label64Bit"] = "Windows 64位系统:",
+        ["Child_LabelSystemVersion"] = "Windows 版本:",
         ["Child_LabelWts"] = "子会话功能 (WTS):",
         ["Child_LabelTermService"] = "远程桌面服务 (TermService):",
         ["Child_LabelScheduleService"] = "任务计划服务 (Schedule):",
@@ -274,6 +275,10 @@ internal static partial class Translations
         ["Child_Res720p"] = "1280 x 720（标清）",
         ["Child_Res1440p"] = "2560 x 1440（2K）",
         ["Child_ResMatchPrimary"] = "跟随主显示器",
+        ["Child_SystemUnsupportedShort"] = "系统不支持",
+        ["Child_UnsupportedAlertTitle"] = "当前系统不支持子会话",
+        ["Child_UnsupportedAlertMessage"] = "您当前的系统版本（{0}）不支持 Windows 子会话功能。请升级系统至 64 位 Windows 10/11 专业版、企业版或教育版后再使用。",
+        ["Child_DiagSystemUnsupported"] = "当前系统版本（{0}）不支持 Windows 子会话功能，请升级至 64 位 Windows 专业版、企业版或教育版。",
 
         // Emulator
         ["Emulator_Title"] = "模拟器管理",

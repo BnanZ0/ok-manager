@@ -85,27 +85,34 @@ public partial class ScriptItemViewModel : ViewModelBase
 {
     public ScriptManifest Manifest { get; }
     private readonly AppPaths _paths;
+    private readonly bool _isChildSessionSupportedBySystem;
     private SessionModeOption _mainDesktopOption;
     private SessionModeOption _childSessionOption;
 
-    public ScriptItemViewModel(ScriptManifest manifest, InstalledScriptState? state, AppPaths paths)
+    public ScriptItemViewModel(
+        ScriptManifest manifest,
+        InstalledScriptState? state,
+        AppPaths paths,
+        bool isChildSessionSupportedBySystem = true)
     {
         Manifest = manifest;
         _paths = paths;
+        _isChildSessionSupportedBySystem = isChildSessionSupportedBySystem;
 
+        var supportsChildSession = manifest.SupportsDesktop && manifest.SupportsChildSession && _isChildSessionSupportedBySystem;
         InstalledVersion = state?.InstalledVersion;
         var initialMode = state?.PreferredSessionMode is { } preferred &&
-                          (preferred == ExecutionSessionMode.MainDesktop || manifest.SupportsChildSession)
+                          (preferred == ExecutionSessionMode.MainDesktop || supportsChildSession)
             ? preferred
             : manifest.DefaultSessionMode;
 
         _mainDesktopOption = new SessionModeOption(ExecutionSessionMode.MainDesktop, Loc.Get("Common_MainDesktop"));
         _childSessionOption = new SessionModeOption(ExecutionSessionMode.ChildSession, Loc.Get("Common_ChildSession"));
-        _availableSessionModes = manifest.SupportsChildSession
+        _availableSessionModes = supportsChildSession
             ? new[] { _mainDesktopOption, _childSessionOption }
             : new[] { _mainDesktopOption };
 
-        _selectedSessionModeOption = initialMode == ExecutionSessionMode.ChildSession && manifest.SupportsChildSession
+        _selectedSessionModeOption = initialMode == ExecutionSessionMode.ChildSession && supportsChildSession
             ? _childSessionOption
             : _mainDesktopOption;
 
@@ -149,10 +156,10 @@ public partial class ScriptItemViewModel : ViewModelBase
             var currentMode = SelectedSessionMode;
             _mainDesktopOption = new SessionModeOption(ExecutionSessionMode.MainDesktop, Loc.Get("Common_MainDesktop"));
             _childSessionOption = new SessionModeOption(ExecutionSessionMode.ChildSession, Loc.Get("Common_ChildSession"));
-            AvailableSessionModes = Manifest.SupportsChildSession
+            AvailableSessionModes = SupportsChildSession
                 ? new[] { _mainDesktopOption, _childSessionOption }
                 : new[] { _mainDesktopOption };
-            SelectedSessionModeOption = currentMode == ExecutionSessionMode.ChildSession && Manifest.SupportsChildSession
+            SelectedSessionModeOption = currentMode == ExecutionSessionMode.ChildSession && SupportsChildSession
                 ? _childSessionOption
                 : _mainDesktopOption;
 
@@ -227,7 +234,7 @@ public partial class ScriptItemViewModel : ViewModelBase
     public bool UsesGit => Manifest.Source.Type == DownloadSourceType.GitCheckout;
     public bool CanDownload => !IsLocal || Manifest.GetDownloadSources().Any(s => s.Type is not (DownloadSourceType.Local or DownloadSourceType.GitCheckout));
     public bool SupportsDesktop => Manifest.SupportsDesktop;
-    public bool SupportsChildSession => Manifest.SupportsDesktop && Manifest.SupportsChildSession;
+    public bool SupportsChildSession => Manifest.SupportsDesktop && Manifest.SupportsChildSession && _isChildSessionSupportedBySystem;
     public bool SupportsEmulator => Manifest.SupportsEmulator;
     public bool ShowDesktopOnlySessionPicker => SupportsDesktop && !SupportsEmulator;
     public bool ShowTargetSelector => SupportsEmulator;

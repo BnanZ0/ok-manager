@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Win32;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
 using ScriptManager.Win32;
@@ -56,6 +57,14 @@ public sealed class ChildSessionController : IChildSessionController, IDisposabl
 
     public async Task<(bool Success, string Message)> RepairEnvironmentAsync(CancellationToken cancellationToken = default)
     {
+        var systemSupport = ChildSessionEnvironmentService.CheckSystemSupport();
+        if (!systemSupport.IsSupported)
+        {
+            var unsupportedMsg = Loc.Format("Child_UnsupportedAlertMessage", systemSupport.OsDisplayName);
+            _logs.LogWarning("child-session", unsupportedMsg, "环境修复");
+            return (false, unsupportedMsg);
+        }
+
         var currentExe = Environment.ProcessPath
             ?? Process.GetCurrentProcess().MainModule?.FileName
             ?? throw new InvalidOperationException("无法获取当前程序路径。");
@@ -104,6 +113,12 @@ public sealed class ChildSessionController : IChildSessionController, IDisposabl
     private async Task ConnectInternalAsync(bool showPreview, CancellationToken cancellationToken)
     {
         var env = _envService.CheckEnvironment(_pipeHost.IsAgentConnected);
+        if (!env.IsSystemVersionSupported)
+        {
+            throw new InvalidOperationException(
+                Loc.Format("Child_UnsupportedAlertMessage", env.SystemVersionDisplay));
+        }
+
         if (!env.IsReady)
         {
             throw new InvalidOperationException(

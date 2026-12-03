@@ -3,16 +3,181 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.ServiceProcess;
+using Microsoft.Win32;
+using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 
 namespace ScriptManager.Win32;
 
 /// <summary>
-/// Checks and repairs Windows Child Session prerequisites (x64, WTSEnableChildSessions,
-/// TermService, Schedule) and launches the lightweight runner agent inside the child session.
+/// Checks and repairs Windows Child Session prerequisites (x64, supported Windows edition/version,
+/// WTSEnableChildSessions, TermService, Schedule) and launches the lightweight runner agent inside the child session.
 /// </summary>
 public sealed class ChildSessionEnvironmentService
 {
+    private static readonly Version MinimumSupportedOsVersion = new(6, 2); // Windows 8 / Server 2012
+
+    public static ChildSessionSystemSupport CheckSystemSupport()
+    {
+        var is64Bit = Environment.Is64BitOperatingSystem;
+        var osVersion = Environment.OSVersion.Version;
+        var allowRemoteConnections = TryQueryAllowRemoteConnectionsPolicy();
+        var (productName, editionId, currentBuild) = ReadRegistryOsInfo();
+        var productType = TryGetProductType(osVersion);
+
+        var supported = EvaluateSystemSupport(
+            is64Bit,
+            osVersion,
+            allowRemoteConnections,
+            editionId,
+            productType);
+
+        var displayName = FormatOsDisplayName(productName, editionId, currentBuild, osVersion, is64Bit);
+        return new ChildSessionSystemSupport(supported, displayName, editionId);
+    }
+
+    public static bool EvaluateSystemSupport(
+        bool is64Bit,
+        Version osVersion,
+        bool? allowRemoteConnectionsPolicy,
+        string? editionId,
+        uint? productType)
+    {
+        if (!is64Bit)
+            return false;
+
+        if (osVersion < MinimumSupportedOsVersion)
+            return false;
+
+        if (allowRemoteConnectionsPolicy.HasValue)
+            return allowRemoteConnectionsPolicy.Value;
+
+        if (productType.HasValue && IsUnsupportedProductType(productType.Value))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(editionId) && IsUnsupportedEditionId(editionId))
+            return false;
+
+        return true;
+    }
+
+    private static bool IsUnsupportedEditionId(string editionId)
+    {
+        var id = editionId.Trim();
+        return id.StartsWith("Core", StringComparison.OrdinalIgnoreCase)
+            || id.StartsWith("Cloud", StringComparison.OrdinalIgnoreCase)
+            || id.StartsWith("Home", StringComparison.OrdinalIgnoreCase)
+            || id.StartsWith("Starter", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsUnsupportedProductType(uint productType) => productType switch
+    {
+        0x02 => true, // PRODUCT_HOME_BASIC
+        0x03 => true, // PRODUCT_HOME_PREMIUM
+        0x05 => true, // PRODUCT_HOME_BASIC_N
+        0x0B => true, // PRODUCT_STARTER
+        0x1A => true, // PRODUCT_HOME_PREMIUM_N
+        0x2F => true, // PRODUCT_STARTER_N
+        0x42 => true, // PRODUCT_STARTER_E
+        0x43 => true, // PRODUCT_HOME_BASIC_E
+        0x44 => true, // PRODUCT_HOME_PREMIUM_E
+        0x62 => true, // PRODUCT_CORE_N (Home N)
+        0x63 => true, // PRODUCT_CORE_COUNTRYSPECIFIC (Home China)
+        0x64 => true, // PRODUCT_CORE_SINGLELANGUAGE (Home Single Language)
+        0x65 => true, // PRODUCT_CORE (Home)
+        0xB2 => true, // PRODUCT_CLOUD (Windows S)
+        0xB3 => true, // PRODUCT_CLOUDN
+        0xB7 => true, // PRODUCT_CLOUDE (Windows SE)
+        0xB8 => true, // PRODUCT_CLOUDEN
+        _ => false
+    };
+
+    private static bool? TryQueryAllowRemoteConnectionsPolicy()
+    {
+        try
+        {
+            var hr = SLGetWindowsInformationDWORD(
+                "TerminalServices-RemoteConnectionManager-AllowRemoteConnections",
+                out var value);
+            if (hr == 0)
+            {
+                return value != 0;
+            }
+        }
+        catch
+        {
+            // Fall back to GetProductInfo / EditionID.
+        }
+        return null;
+    }
+
+    private static uint? TryGetProductType(Version osVersion)
+    {
+        try
+        {
+            if (GetProductInfo((uint)osVersion.Major, (uint)osVersion.Minor, 0, 0, out var productType) &&
+                productType != 0)
+            {
+                return productType;
+            }
+        }
+        catch
+        {
+            // Ignore when unavailable.
+        }
+        return null;
+    }
+
+    private static (string? ProductName, string? EditionId, int? CurrentBuild) ReadRegistryOsInfo()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+            if (key is null)
+                return (null, null, null);
+
+            var productName = key.GetValue("ProductName") as string;
+            var editionId = key.GetValue("EditionID") as string;
+            int? build = null;
+            if (key.GetValue("CurrentBuildNumber") is string buildStr && int.TryParse(buildStr, out var parsedBuild))
+            {
+                build = parsedBuild;
+            }
+            return (productName, editionId, build);
+        }
+        catch
+        {
+            return (null, null, null);
+        }
+    }
+
+    internal static string FormatOsDisplayName(
+        string? productName,
+        string? editionId,
+        int? currentBuild,
+        Version osVersion,
+        bool is64Bit)
+    {
+        var name = productName?.Trim();
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            var build = currentBuild ?? osVersion.Build;
+            if (build >= 22000 && name.StartsWith("Windows 10", StringComparison.OrdinalIgnoreCase))
+            {
+                name = "Windows 11" + name["Windows 10".Length..];
+            }
+            return is64Bit ? name : $"{name} (32-bit)";
+        }
+
+        if (!string.IsNullOrWhiteSpace(editionId))
+        {
+            var fallback = $"Windows {osVersion.Major}.{osVersion.Minor} ({editionId})";
+            return is64Bit ? fallback : $"{fallback} (32-bit)";
+        }
+
+        return is64Bit ? $"Windows {osVersion}" : $"Windows {osVersion} (32-bit)";
+    }
+
     public static bool IsAdministrator()
     {
         try
@@ -31,8 +196,11 @@ public sealed class ChildSessionEnvironmentService
     {
         var diagnostics = new List<string>();
         var is64Bit = Environment.Is64BitOperatingSystem;
+        var systemSupport = CheckSystemSupport();
         if (!is64Bit)
             diagnostics.Add("需要 64 位 Windows 操作系统。");
+        else if (!systemSupport.IsSupported)
+            diagnostics.Add(Loc.Format("Child_DiagSystemUnsupported", systemSupport.OsDisplayName));
 
         var isAdmin = IsAdministrator();
 
@@ -67,6 +235,8 @@ public sealed class ChildSessionEnvironmentService
         return new ChildSessionEnvironmentStatus
         {
             IsWindows64Bit = is64Bit,
+            IsSystemVersionSupported = systemSupport.IsSupported,
+            SystemVersionDisplay = systemSupport.OsDisplayName,
             IsAdministrator = isAdmin,
             IsChildSessionsEnabled = childEnabled,
             TermServiceStatus = termStatus,
@@ -340,6 +510,20 @@ public sealed class ChildSessionEnvironmentService
         });
         proc?.WaitForExit(10000);
     }
+
+    [DllImport("slc.dll", CharSet = CharSet.Unicode)]
+    private static extern int SLGetWindowsInformationDWORD(
+        string pwszValueName,
+        out uint pdwValue);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetProductInfo(
+        uint dwOSMajorVersion,
+        uint dwOSMinorVersion,
+        uint dwSpMajorVersion,
+        uint dwSpMinorVersion,
+        out uint pdwReturnedProductType);
 
     [DllImport("wtsapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
