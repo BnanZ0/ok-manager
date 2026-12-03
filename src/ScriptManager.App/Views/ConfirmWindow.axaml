@@ -9,15 +9,39 @@
         CanMaximize="False"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner"
+        WindowDecorations="BorderOnly"
+        Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}"
         Icon="/Assets/ok-manager.ico">
 
-    <StackPanel Margin="24,20" Spacing="16">
-        <TextBlock x:Name="HeaderText" Classes="section-title" />
-        <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button x:Name="CancelButton" Content="{Binding [Common_Cancel], Source={x:Static loc:Loc.Instance}}" IsCancel="True" />
-            <Button x:Name="SecondaryButton" IsVisible="False" />
-            <Button x:Name="ConfirmButton" Classes="accent" />
+    <Border BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="8">
+        <StackPanel Margin="24,18,24,20" Spacing="14">
+            <Grid x:Name="HeaderBar" ColumnDefinitions="*,Auto" Background="Transparent">
+                <TextBlock x:Name="HeaderText"
+                           Classes="section-title"
+                           VerticalAlignment="Center" />
+                <Button x:Name="CloseButton"
+                        Grid.Column="1"
+                        Content="&#x2715;"
+                        FontSize="12"
+                        Padding="8,4"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        VerticalAlignment="Center" />
+            </Grid>
+
+            <TextBlock x:Name="MessageText" TextWrapping="Wrap" LineHeight="22" />
+
+            <CheckBox x:Name="DontAskAgainCheckBox"
+                      IsVisible="False"
+                      Margin="0,-2,0,0" />
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+                <Button x:Name="CancelButton" Content="{Binding [Common_Cancel], Source={x:Static loc:Loc.Instance}}" IsCancel="True" />
+                <Button x:Name="SecondaryButton" IsVisible="False" />
+                <Button x:Name="ConfirmButton" Classes="accent" />
+            </StackPanel>
         </StackPanel>
-    </StackPanel>
+    </Border>
 </Window>

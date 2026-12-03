@@ -187,6 +187,7 @@ internal static partial class Translations
         ["Close_DialogMessage"] = "是否最小化到系统托盘？默认将直接退出程序。",
         ["Close_MinimizeToTray"] = "最小化到托盘",
         ["Close_ExitApp"] = "退出程序",
+        ["Close_DontAskAgain"] = "不再提示",
         ["Close_RunningTasksTitle"] = "仍有运行中的任务",
         ["Close_RunningTasksMessage"] = "当前仍有任务正在运行，退出程序将停止所有运行中的任务。确定要停止并退出吗？",
         ["Close_StopAndExit"] = "停止并退出",

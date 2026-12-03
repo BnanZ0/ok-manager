@@ -187,6 +187,7 @@ internal static partial class Translations
         ["Close_DialogMessage"] = "Minimize to the system tray instead? The default action is to exit.",
         ["Close_MinimizeToTray"] = "Minimize to Tray",
         ["Close_ExitApp"] = "Exit",
+        ["Close_DontAskAgain"] = "Don't ask again",
         ["Close_RunningTasksTitle"] = "Tasks Still Running",
         ["Close_RunningTasksMessage"] = "Tasks are still running. Exiting will stop all running tasks. Are you sure you want to stop them and exit?",
         ["Close_StopAndExit"] = "Stop & Exit",

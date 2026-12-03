@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using ScriptManager.App.ViewModels;
 using ScriptManager.App.Views;
 using ScriptManager.Core.Localization;
+using ScriptManager.Core.Models;
 
 namespace ScriptManager.App;
 
@@ -210,21 +211,46 @@ public partial class App : Application
         _isHandlingClose = true;
         try
         {
-            var choice = await ConfirmWindow.ShowClosePromptAsync(
-                mainWindow,
-                Loc.Get("Close_DialogTitle"),
-                Loc.Get("Close_DialogMessage"),
-                Loc.Get("Close_MinimizeToTray"),
-                Loc.Get("Close_ExitApp"));
-
-            if (choice == ClosePromptResult.MinimizeToTray)
+            var savedAction = mainVm.AppState.CloseWindowAction;
+            if (savedAction == CloseWindowAction.MinimizeToTray)
             {
                 mainWindow.Hide();
                 return;
             }
 
-            if (choice != ClosePromptResult.Exit)
+            if (savedAction == CloseWindowAction.Exit)
+            {
+                await ConfirmAndExitAsync(desktop, mainWindow, mainVm);
                 return;
+            }
+
+            var selection = await ConfirmWindow.ShowClosePromptAsync(
+                mainWindow,
+                Loc.Get("Close_DialogTitle"),
+                Loc.Get("Close_DialogMessage"),
+                Loc.Get("Close_MinimizeToTray"),
+                Loc.Get("Close_ExitApp"),
+                Loc.Get("Close_DontAskAgain"));
+
+            if (selection.Result == ClosePromptResult.MinimizeToTray)
+            {
+                if (selection.DontAskAgain)
+                {
+                    mainVm.AppState.CloseWindowAction = CloseWindowAction.MinimizeToTray;
+                    await mainVm.StateStore.SaveAsync(mainVm.AppState);
+                }
+                mainWindow.Hide();
+                return;
+            }
+
+            if (selection.Result != ClosePromptResult.Exit)
+                return;
+
+            if (selection.DontAskAgain)
+            {
+                mainVm.AppState.CloseWindowAction = CloseWindowAction.Exit;
+                await mainVm.StateStore.SaveAsync(mainVm.AppState);
+            }
 
             await ConfirmAndExitAsync(desktop, mainWindow, mainVm);
         }

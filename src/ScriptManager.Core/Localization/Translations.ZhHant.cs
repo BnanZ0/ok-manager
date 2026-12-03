@@ -187,6 +187,7 @@ internal static partial class Translations
         ["Close_DialogMessage"] = "是否最小化到系統匣？預設將直接結束程式。",
         ["Close_MinimizeToTray"] = "最小化到系統匣",
         ["Close_ExitApp"] = "結束程式",
+        ["Close_DontAskAgain"] = "不再提示",
         ["Close_RunningTasksTitle"] = "仍有執行中的任務",
         ["Close_RunningTasksMessage"] = "目前仍有任務正在執行，結束程式將停止所有執行中的任務。確定要停止並結束嗎？",
         ["Close_StopAndExit"] = "停止並結束",

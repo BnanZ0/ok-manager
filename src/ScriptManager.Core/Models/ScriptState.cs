@@ -24,6 +24,14 @@ public enum QueueAutoRunMode
     After15MinutesIdle
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum CloseWindowAction
+{
+    Ask,
+    MinimizeToTray,
+    Exit
+}
+
 public sealed class InstalledScriptState
 {
     public string ScriptId { get; set; } = string.Empty;
@@ -86,6 +94,9 @@ public sealed class AppState
     /// <summary>Shut down this PC after all queued tasks finish.</summary>
     public bool ShutdownAfterQueue { get; set; }
 
+    /// <summary>What to do when the user clicks the main window close button.</summary>
+    public CloseWindowAction CloseWindowAction { get; set; } = CloseWindowAction.Ask;
+
     /// <summary>Screenshot every run and write a report focused on stuck screens and errors.</summary>
     public bool RunReportEnabled { get; set; } = true;
 
@@ -130,6 +141,7 @@ public sealed class AppState
         QueueAutoRunMode = source.QueueAutoRunMode;
         LastAutoQueueRunLogicalDate = source.LastAutoQueueRunLogicalDate;
         ShutdownAfterQueue = source.ShutdownAfterQueue;
+        CloseWindowAction = source.CloseWindowAction;
         RunReportEnabled = source.RunReportEnabled;
         RunReportIntervalSeconds = source.RunReportIntervalSeconds;
         RunReportStuckMinutes = source.RunReportStuckMinutes;
