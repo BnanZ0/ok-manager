@@ -44,6 +44,12 @@ public sealed class AgentMessage
     public uint SessionId { get; set; }
     public bool IsElevated { get; set; }
 
+    /// <summary>Pong: the Windows account the agent runs as.</summary>
+    public string? AccountName { get; set; }
+
+    /// <summary>Pong: the agent runs as SYSTEM or another service account instead of the user.</summary>
+    public bool IsServiceAccount { get; set; }
+
     // ---- run report screenshots ----
 
     /// <summary>StartScript: folder to save screenshots in; null = no screenshots.</summary>

@@ -79,6 +79,9 @@ public sealed class AppState
     public int ChildSessionHeight { get; set; } = 1080;
     public bool ChildSessionMatchPrimary { get; set; }
 
+    /// <summary>Full paths of the user's logon tasks to keep from starting while a child session logs on.</summary>
+    public List<string> ChildSessionBlockedTasks { get; set; } = new();
+
     /// <summary>Start OK-Manager automatically when the computer starts (never in a child session).</summary>
     public bool AutoStartWithWindows { get; set; } = true;
 
@@ -136,6 +139,7 @@ public sealed class AppState
         ChildSessionWidth = source.ChildSessionWidth;
         ChildSessionHeight = source.ChildSessionHeight;
         ChildSessionMatchPrimary = source.ChildSessionMatchPrimary;
+        ChildSessionBlockedTasks = source.ChildSessionBlockedTasks ?? new();
         AutoStartWithWindows = source.AutoStartWithWindows;
         AutoCheckAppUpdate = source.AutoCheckAppUpdate;
         QueueAutoRunMode = source.QueueAutoRunMode;

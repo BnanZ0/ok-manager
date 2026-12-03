@@ -282,7 +282,11 @@ public sealed class ChildSessionPipeHost : IDisposable
                 AgentSessionId = msg.SessionId;
                 if (isFirstPong)
                 {
-                    _logs.LogInfo("child-session", $"代理就绪（PID={msg.AgentPid}, 会话={msg.SessionId}, 管理员={(msg.IsElevated ? "是" : "否")}）。", "子会话代理");
+                    _logs.LogInfo("child-session", $"代理就绪（PID={msg.AgentPid}, 会话={msg.SessionId}, 管理员={(msg.IsElevated ? "是" : "否")}, 账户={msg.AccountName ?? "未知"}）。", "子会话代理");
+                    if (msg.IsServiceAccount)
+                        _logs.LogWarning("child-session", $"子会话代理正以服务账户 {msg.AccountName} 运行，而不是当前用户；脚本可能使用错误的用户配置，请断开并重新连接子会话。", "子会话代理");
+                    else if (!msg.IsElevated)
+                        _logs.LogWarning("child-session", "子会话代理没有管理员权限，需要管理员权限的脚本将无法启动。", "子会话代理");
                 }
                 break;
 

@@ -1,3 +1,4 @@
+using System.Security.Principal;
 using ScriptManager.Core.Models;
 using ScriptManager.Win32;
 
@@ -5,6 +6,25 @@ namespace ScriptManager.Tests;
 
 public sealed class ChildSessionSupportTests
 {
+    [Theory]
+    [InlineData("S-1-5-21-1111111111-2222222222-3333333333-1001", true)]
+    [InlineData("S-1-12-1-1111111111-2222222222-3333333333-4444444444", true)]
+    [InlineData("S-1-5-18", false)] // SYSTEM
+    [InlineData("S-1-5-19", false)] // LOCAL SERVICE
+    [InlineData("S-1-5-20", false)] // NETWORK SERVICE
+    [InlineData("S-1-5-90-0-15", false)] // DWM-15
+    [InlineData("S-1-5-96-0-15", false)] // UMFD-15
+    public void IsUserAccountSid_AcceptsOnlyRealUsers(string sid, bool expected)
+    {
+        Assert.Equal(expected, ChildSessionProcessLauncher.IsUserAccountSid(new SecurityIdentifier(sid)));
+    }
+
+    [Fact]
+    public void IsUserAccountSid_RejectsUnknownAccount()
+    {
+        Assert.False(ChildSessionProcessLauncher.IsUserAccountSid(null));
+    }
+
     [Fact]
     public void EvaluateSystemSupport_Rejects32BitWindows()
     {

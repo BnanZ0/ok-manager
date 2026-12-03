@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Microsoft.Win32;
 using ScriptManager.Core.Localization;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
@@ -15,6 +14,7 @@ public sealed class ChildSessionController : IChildSessionController, IDisposabl
     private readonly RdpChildSessionHost _rdpHost;
     private readonly ChildSessionPipeHost _pipeHost;
     private readonly Func<(int Width, int Height, bool MatchPrimary)> _resolutionProvider;
+    private readonly Func<IReadOnlyCollection<string>> _blockedTasksProvider;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private StartupAppsLogonGuard? _startupGuard;
 
@@ -33,7 +33,8 @@ public sealed class ChildSessionController : IChildSessionController, IDisposabl
         ChildSessionEnvironmentService envService,
         RdpChildSessionHost rdpHost,
         ChildSessionPipeHost pipeHost,
-        Func<(int Width, int Height, bool MatchPrimary)> resolutionProvider)
+        Func<(int Width, int Height, bool MatchPrimary)> resolutionProvider,
+        Func<IReadOnlyCollection<string>> blockedTasksProvider)
     {
         _paths = paths;
         _logs = logs;
@@ -41,6 +42,11 @@ public sealed class ChildSessionController : IChildSessionController, IDisposabl
         _rdpHost = rdpHost;
         _pipeHost = pipeHost;
         _resolutionProvider = resolutionProvider;
+        _blockedTasksProvider = blockedTasksProvider;
+
+        // A previous run may have crashed while startup apps were suppressed.
+        if (!StartupAppsLogonGuard.RestorePending())
+            _logs.LogWarning("child-session", "部分开机启动项或计划任务未能恢复，将在下次启动时重试。", "子会话");
 
         _rdpHost.StateChanged += (state, msg) =>
         {
@@ -134,13 +140,12 @@ public sealed class ChildSessionController : IChildSessionController, IDisposabl
             var (width, height, matchPrimary) = _resolutionProvider();
             uint? childSessionId = null;
 
-            // Suppress HKCU/HKLM Run startup apps while the child session's explorer.exe initializes
-            // (Windows 11 delays Run-key processing by ~10s after logon, so hold the guard briefly
-            // and always restore it after ~15s or on disconnect/exit).
+            // Suppress startup apps (Run keys and Startup folders) while the child session's explorer.exe
+            // initializes. The guard restores the settings itself after HoldDuration or on disconnect/exit.
             _startupGuard?.Dispose();
-            _startupGuard = new StartupAppsLogonGuard();
-            var guard = _startupGuard;
-            _ = Task.Delay(TimeSpan.FromSeconds(15)).ContinueWith(_ => guard.Dispose(), TaskScheduler.Default);
+            _startupGuard = new StartupAppsLogonGuard(GetTasksToBlock());
+            if (_startupGuard.FailedTasks.Count > 0)
+                _logs.LogWarning("child-session", $"未能临时禁用计划任务: {string.Join(", ", _startupGuard.FailedTasks)}", "子会话");
 
             await _rdpHost.ConnectAsync(width, height, matchPrimary, showPreview, cancellationToken).ConfigureAwait(false);
 
@@ -255,56 +260,29 @@ public sealed class ChildSessionController : IChildSessionController, IDisposabl
         }
     }
 
-    public void SetPreviewVisible(bool visible) => _rdpHost.SetPreviewVisible(visible);
-
-    private sealed class StartupAppsLogonGuard : IDisposable
+    /// <summary>
+    /// The selected tasks that are still eligible. state.json is writable without elevation, so it must not
+    /// be able to make this elevated app disable arbitrary (e.g. SYSTEM) tasks.
+    /// </summary>
+    private IReadOnlyList<string> GetTasksToBlock()
     {
-        private const string PolicyPath = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
-        private readonly List<(RegistryKey Root, string Name, object? Previous)> _saved = new();
-        private int _disposed;
-
-        public StartupAppsLogonGuard()
+        var selected = _blockedTasksProvider();
+        if (selected.Count == 0) return [];
+        try
         {
-            Apply(Registry.CurrentUser, "DisableCurrentUserRun");
-            Apply(Registry.LocalMachine, "DisableLocalMachineRun");
+            return new LogonTaskService().ListUserLogonTasks()
+                .Select(t => t.Path)
+                .Where(p => selected.Contains(p, StringComparer.OrdinalIgnoreCase))
+                .ToList();
         }
-
-        private void Apply(RegistryKey root, string valueName)
+        catch (Exception ex)
         {
-            try
-            {
-                using var key = root.CreateSubKey(PolicyPath);
-                if (key is null) return;
-                _saved.Add((root, valueName, key.GetValue(valueName)));
-                key.SetValue(valueName, 1, RegistryValueKind.DWord);
-            }
-            catch
-            {
-                // Best effort (e.g. if not elevated for HKLM).
-            }
-        }
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            foreach (var (root, name, prev) in _saved)
-            {
-                try
-                {
-                    using var key = root.OpenSubKey(PolicyPath, writable: true);
-                    if (key is null) continue;
-                    if (prev is null)
-                        key.DeleteValue(name, throwOnMissingValue: false);
-                    else
-                        key.SetValue(name, prev);
-                }
-                catch
-                {
-                    // Best effort.
-                }
-            }
+            _logs.LogWarning("child-session", $"读取登录计划任务失败: {ex.Message}", "子会话");
+            return [];
         }
     }
+
+    public void SetPreviewVisible(bool visible) => _rdpHost.SetPreviewVisible(visible);
 
     public void Dispose()
     {

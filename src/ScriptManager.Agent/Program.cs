@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Security.Principal;
 using System.Text;
 using ScriptManager.Core.Models;
 using ScriptManager.Core.Services;
@@ -357,12 +358,15 @@ internal static class Program
     private static Task SendPongAsync(CancellationToken ct)
     {
         using var current = Process.GetCurrentProcess();
+        using var identity = WindowsIdentity.GetCurrent();
         return SendAsync(new AgentMessage
         {
             Type = AgentMessageType.Pong,
             AgentPid = current.Id,
             SessionId = (uint)current.SessionId,
-            IsElevated = ChildSessionEnvironmentService.IsAdministrator()
+            IsElevated = ChildSessionEnvironmentService.IsAdministrator(),
+            AccountName = identity.Name,
+            IsServiceAccount = !ChildSessionProcessLauncher.IsUserAccountSid(identity.User)
         }, ct);
     }
 

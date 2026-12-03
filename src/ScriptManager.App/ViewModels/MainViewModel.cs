@@ -111,7 +111,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 return preset is null
                     ? (1920, 1080, false)
                     : (preset.Width, preset.Height, preset.MatchPrimary);
-            });
+            },
+            () => AppState.ChildSessionBlockedTasks.ToArray());
 
         _childRunner = new ChildSessionScriptRunner(Paths, _logHub, _pipeHost, _childController);
         _coordinator = new ScriptExecutionCoordinator(
@@ -1217,6 +1218,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void SelectSettings()
     {
         SettingsVm.Reload();
+        _ = SettingsVm.LoadLogonTasksAsync();
         ActiveNavKey = "Settings";
         CurrentPage = SettingsVm;
     }

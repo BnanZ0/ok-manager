@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 
 namespace ScriptManager.Win32;
 
@@ -112,6 +113,12 @@ public static class ChildSessionProcessLauncher
         IntPtr hLinkedToken = IntPtr.Zero;
         IntPtr hPrimaryToken = IntPtr.Zero;
 
+        // Early in logon, processes such as taskhostw.exe can still belong to SYSTEM. Never reuse such a
+        // token: scripts would run with the wrong profile, registry hive and credentials.
+        var account = GetTokenUserSid(hToken);
+        if (!IsUserAccountSid(account))
+            return (false, 0, $"子会话 #{targetSessionId} 的用户令牌尚未就绪（当前令牌账户: {account?.Value ?? "未知"}）。");
+
         try
         {
             // Anchor processes like explorer.exe (and WTSQueryUserToken) return a filtered (non-elevated)
@@ -133,6 +140,28 @@ public static class ChildSessionProcessLauncher
         {
             if (hPrimaryToken != IntPtr.Zero) CloseHandle(hPrimaryToken);
             if (hLinkedToken != IntPtr.Zero) CloseHandle(hLinkedToken);
+        }
+    }
+
+    /// <summary>
+    /// True for real user accounts (local/domain S-1-5-21-*, Entra ID S-1-12-1-*); false for SYSTEM,
+    /// service accounts and the per-session window manager / font driver accounts.
+    /// </summary>
+    public static bool IsUserAccountSid(SecurityIdentifier? sid)
+        => sid is not null &&
+           (sid.Value.StartsWith("S-1-5-21-", StringComparison.Ordinal) ||
+            sid.Value.StartsWith("S-1-12-1-", StringComparison.Ordinal));
+
+    private static SecurityIdentifier? GetTokenUserSid(IntPtr hToken)
+    {
+        try
+        {
+            using var identity = new WindowsIdentity(hToken);
+            return identity.User;
+        }
+        catch
+        {
+            return null;
         }
     }
 
