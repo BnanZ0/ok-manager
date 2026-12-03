@@ -3,6 +3,14 @@
 Each release has a `## vX.Y.Z (YYYY-MM-DD)` section. The release workflow copies the section of the
 tagged version into the GitHub release notes, and OK-Manager shows it as the update notes.
 
+## v0.1.12 (2026-12-03)
+- Startup apps are now kept from starting in the child session for up to 3 minutes while it logs on, including Startup folder items that could raise UAC prompts there. Original settings are restored afterwards, also after a crash.
+- Added a "Don't start in child session" list in Settings: selected logon tasks of your account (such as Clash Verge) are disabled temporarily while connecting, so they no longer pop up on the main desktop.
+- Fixed the child session agent sometimes running as SYSTEM instead of the current user. The log now shows the agent's account and warns when it is not your account or lacks administrator rights.
+- Child Session now checks whether the Windows version supports it and prompts to upgrade when it does not.
+- "Check All Updates" changes to a highlighted "Update All (N)" button when updates are found.
+- Redesigned the queue toggle as a switch, restyled the confirmation dialogs, and added a "Don't ask again" option to the close prompt.
+
 ## v0.1.11 (2026-12-03)
 - Added a "Download from Netdisk" option (Baidu & Quark Netdisk links) in the Choose Source dialog, and sized the dialog to fit all options without a scrollbar.
 - Implemented online updates for "Use Existing Local Install" projects (incremental git updates for ok-script pyappify apps, and MirrorChyan/GitHub updates for other projects).
