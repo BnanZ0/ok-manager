@@ -19,7 +19,7 @@
                     <Button Content="{Binding [Scripts_AddProjectBtn], Source={x:Static loc:Loc.Instance}}"
                             Classes="accent"
                             Command="{Binding OpenAddProjectCommand}" />
-                    <Button Content="{Binding [Scripts_CheckAllUpdates], Source={x:Static loc:Loc.Instance}}"
+                    <Button Content="{Binding CheckOrUpdateAllButtonText}"
                             Command="{Binding CheckAllUpdatesCommand}"
                             IsVisible="{Binding HasProjects}"
                             IsEnabled="{Binding !IsBusyAll}" />

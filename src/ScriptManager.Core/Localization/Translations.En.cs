@@ -48,6 +48,7 @@ internal static partial class Translations
         ["Scripts_Title"] = "Projects",
         ["Scripts_AddProjectBtn"] = "+ Add Project",
         ["Scripts_CheckAllUpdates"] = "Check All Updates",
+        ["Scripts_UpdateAllFmt"] = "Update All ({0})",
         ["Scripts_Loading"] = "Loading projects...",
         ["Scripts_EmptyTitle"] = "No projects added yet",
         ["Scripts_EmptyHint"] = "Add a project to download, install, and run it.",

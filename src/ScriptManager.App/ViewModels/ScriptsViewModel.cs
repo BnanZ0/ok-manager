@@ -30,7 +30,11 @@ public partial class ScriptsViewModel : ViewModelBase
         _appState = appState;
         _isChildSessionSupportedBySystem = isChildSessionSupportedBySystem;
         Queue = queue;
-        Scripts.CollectionChanged += (_, _) => UpdateQueueCount();
+        Scripts.CollectionChanged += (_, _) =>
+        {
+            UpdateQueueCount();
+            NotifyPendingUpdatesChanged();
+        };
         _bannerMessage = Loc.Get("Scripts_Loading");
     }
 
@@ -157,6 +161,7 @@ public partial class ScriptsViewModel : ViewModelBase
             UpdateBanner(LoadWarnings.Count);
         OnPropertyChanged(nameof(ChooseSourceSubtitle));
         OnPropertyChanged(nameof(CdkPromptSubtitle));
+        OnPropertyChanged(nameof(CheckOrUpdateAllButtonText));
     }
 
     public void SyncEmulatorInstances(IReadOnlyList<EmulatorInstanceInfo> instances)
@@ -311,6 +316,9 @@ public partial class ScriptsViewModel : ViewModelBase
                     break;
                 case nameof(ScriptItemViewModel.SelectedResolutionOption):
                     if (!item.IsRefreshingQueueOptions) await SaveScriptStateAsync(item);
+                    break;
+                case nameof(ScriptItemViewModel.HasUpdate):
+                    NotifyPendingUpdatesChanged();
                     break;
             }
         };
@@ -700,14 +708,49 @@ public partial class ScriptsViewModel : ViewModelBase
         UpdateBanner();
     }
 
+    public int PendingUpdateCount => Scripts.Count(s => s.CanDownload && s.HasUpdate);
+    public bool HasPendingUpdates => PendingUpdateCount > 0;
+    public string CheckOrUpdateAllButtonText => HasPendingUpdates
+        ? Loc.Format("Scripts_UpdateAllFmt", PendingUpdateCount)
+        : Loc.Get("Scripts_CheckAllUpdates");
+
+    private void NotifyPendingUpdatesChanged()
+    {
+        OnPropertyChanged(nameof(PendingUpdateCount));
+        OnPropertyChanged(nameof(HasPendingUpdates));
+        OnPropertyChanged(nameof(CheckOrUpdateAllButtonText));
+    }
+
     [RelayCommand]
     private async Task CheckAllUpdatesAsync()
     {
+        if (HasPendingUpdates)
+        {
+            if (InstallOrUpdateHandler is null) return;
+            IsBusyAll = true;
+            try
+            {
+                var toUpdate = Scripts.Where(s => s.CanDownload && s.HasUpdate && !s.IsRunning && !s.IsBusy).ToList();
+                foreach (var script in toUpdate)
+                {
+                    var result = await InstallOrUpdateHandler(script);
+                    if (result.Cancelled)
+                        break;
+                }
+            }
+            finally
+            {
+                IsBusyAll = false;
+                NotifyPendingUpdatesChanged();
+            }
+            return;
+        }
+
         if (CheckUpdateHandler is null) return;
         IsBusyAll = true;
         try
         {
-            foreach (var script in Scripts)
+            foreach (var script in Scripts.ToList())
             {
                 await CheckUpdateHandler(script);
             }
@@ -715,6 +758,7 @@ public partial class ScriptsViewModel : ViewModelBase
         finally
         {
             IsBusyAll = false;
+            NotifyPendingUpdatesChanged();
         }
     }
 

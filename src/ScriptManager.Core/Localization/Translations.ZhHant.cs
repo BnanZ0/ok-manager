@@ -48,6 +48,7 @@ internal static partial class Translations
         ["Scripts_Title"] = "專案管理",
         ["Scripts_AddProjectBtn"] = "+ 新增專案",
         ["Scripts_CheckAllUpdates"] = "檢查全部更新",
+        ["Scripts_UpdateAllFmt"] = "全部更新 ({0})",
         ["Scripts_Loading"] = "正在載入專案...",
         ["Scripts_EmptyTitle"] = "尚未新增任何專案",
         ["Scripts_EmptyHint"] = "新增專案後，即可下載安裝並啟動它。",
